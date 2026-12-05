@@ -1,0 +1,207 @@
+course_code,course_name,dept,course_type
+CSE111,Programming Fundamentals,CSE,theory
+CSE112,Discrete Mathematics,CSE,theory
+CSE113,Physics I,CSE,theory
+CSE114,English Communication,CSE,theory
+CSE121,Object Oriented Programming,CSE,theory
+CSE122,Calculus II,CSE,theory
+CSE123,Digital Logic Design,CSE,theory
+CSE124,Electrical Circuits,CSE,theory
+CSE131,Data Structures,CSE,theory
+CSE132,Linear Algebra,CSE,theory
+CSE133,Electronics,CSE,theory
+CSE134,Statistics and Probability,CSE,theory
+CSE211,Algorithms,CSE,theory
+CSE212,Computer Architecture,CSE,theory
+CSE213,Database Systems,CSE,theory
+CSE214,Numerical Methods,CSE,theory
+CSE221,Operating Systems,CSE,theory
+CSE222,Software Engineering,CSE,theory
+CSE223,Theory of Computation,CSE,theory
+CSE224,Microprocessors,CSE,theory
+CSE231,Computer Networks,CSE,theory
+CSE232,Web Technologies,CSE,theory
+CSE233,Compiler Design,CSE,theory
+CSE234,Technical Writing,CSE,theory
+CSE311,Artificial Intelligence,CSE,theory
+CSE312,Machine Learning,CSE,theory
+CSE313,Computer Graphics,CSE,theory
+CSE314,Information Security,CSE,theory
+CSE321,Mobile Application Development,CSE,theory
+CSE322,Data Mining,CSE,theory
+CSE323,Distributed Systems,CSE,theory
+CSE324,Human Computer Interaction,CSE,theory
+CSE331,Cloud Computing,CSE,theory
+CSE332,Big Data Analytics,CSE,theory
+CSE333,Embedded Systems,CSE,theory
+CSE334,Digital Image Processing,CSE,theory
+CSE411,Natural Language Processing,CSE,theory
+CSE412,Deep Learning,CSE,theory
+CSE413,Cyber Security,CSE,theory
+CSE414,Project Management,CSE,theory
+CSE421,Thesis Part I,CSE,theory
+CSE422,Internet of Things,CSE,theory
+CSE423,Parallel Computing,CSE,theory
+CSE424,Professional Ethics,CSE,theory
+CSE431,Thesis Part II,CSE,theory
+CSE432,Software Testing,CSE,theory
+CSE433,Blockchain Technology,CSE,theory
+CSE434,Entrepreneurship,CSE,theory
+EEE111,Basic Electrical Engineering,EEE,theory
+EEE112,Physics I,EEE,theory
+EEE113,Calculus I,EEE,theory
+EEE114,English Communication,EEE,theory
+EEE121,Circuit Analysis I,EEE,theory
+EEE122,Physics II,EEE,theory
+EEE123,Calculus II,EEE,theory
+EEE124,Engineering Drawing,EEE,theory
+EEE131,Circuit Analysis II,EEE,theory
+EEE132,Electronics I,EEE,theory
+EEE133,Linear Algebra,EEE,theory
+EEE134,Computer Programming,EEE,theory
+EEE211,Electronics II,EEE,theory
+EEE212,Signals and Systems,EEE,theory
+EEE213,Electromagnetic Fields,EEE,theory
+EEE214,Numerical Methods,EEE,theory
+EEE221,Digital Electronics,EEE,theory
+EEE222,Electrical Machines I,EEE,theory
+EEE223,Power System I,EEE,theory
+EEE224,Engineering Mathematics,EEE,theory
+EEE231,Electrical Machines II,EEE,theory
+EEE232,Control Systems,EEE,theory
+EEE233,Communication Theory,EEE,theory
+EEE234,Microprocessors,EEE,theory
+EEE311,Power System II,EEE,theory
+EEE312,Power Electronics,EEE,theory
+EEE313,Digital Signal Processing,EEE,theory
+EEE314,VLSI Design,EEE,theory
+EEE321,Renewable Energy,EEE,theory
+EEE322,Instrumentation,EEE,theory
+EEE323,High Voltage Engineering,EEE,theory
+EEE324,Telecommunication Engineering,EEE,theory
+EEE331,Power System Protection,EEE,theory
+EEE332,Embedded Systems,EEE,theory
+EEE333,Optical Communication,EEE,theory
+EEE334,Industrial Management,EEE,theory
+EEE411,Thesis,EEE,theory
+EEE412,Smart Grid Technology,EEE,theory
+EEE413,Wireless Communication,EEE,theory
+EEE414,Engineering Ethics,EEE,theory
+BBA111,Principles of Management,BBA,theory
+BBA112,Business Mathematics,BBA,theory
+BBA113,Microeconomics,BBA,theory
+BBA114,English Communication,BBA,theory
+BBA121,Financial Accounting,BBA,theory
+BBA122,Business Statistics,BBA,theory
+BBA123,Macroeconomics,BBA,theory
+BBA124,Business Communication,BBA,theory
+BBA131,Principles of Marketing,BBA,theory
+BBA132,Managerial Accounting,BBA,theory
+BBA133,Organizational Behavior,BBA,theory
+BBA134,Business Law,BBA,theory
+BBA211,Financial Management,BBA,theory
+BBA212,Human Resource Management,BBA,theory
+BBA213,Operations Management,BBA,theory
+BBA214,Business Research Methods,BBA,theory
+BBA221,Marketing Management,BBA,theory
+BBA222,Corporate Finance,BBA,theory
+BBA223,Management Information Systems,BBA,theory
+BBA224,International Business,BBA,theory
+BBA231,Banking and Insurance,BBA,theory
+BBA232,Supply Chain Management,BBA,theory
+BBA233,Entrepreneurship,BBA,theory
+BBA234,Taxation,BBA,theory
+BBA311,Strategic Management,BBA,theory
+BBA312,Investment Analysis,BBA,theory
+BBA313,Consumer Behavior,BBA,theory
+BBA314,Project Management,BBA,theory
+BBA321,Internship,BBA,theory
+BBA322,Business Ethics,BBA,theory
+BBA323,Industrial Relations,BBA,theory
+BBA324,Business Policy,BBA,theory
+LAW111,Legal Methods,LAW,theory
+LAW112,Constitutional Law I,LAW,theory
+LAW113,Law of Contract,LAW,theory
+LAW114,English for Lawyers,LAW,theory
+LAW121,Constitutional Law II,LAW,theory
+LAW122,Law of Torts,LAW,theory
+LAW123,Criminal Law I,LAW,theory
+LAW124,Legal History,LAW,theory
+LAW131,Criminal Law II,LAW,theory
+LAW132,Property Law,LAW,theory
+LAW133,Family Law,LAW,theory
+LAW134,Jurisprudence,LAW,theory
+LAW211,Company Law,LAW,theory
+LAW212,Evidence Act,LAW,theory
+LAW213,Civil Procedure,LAW,theory
+LAW214,Administrative Law,LAW,theory
+LAW221,International Law,LAW,theory
+LAW222,Labour Law,LAW,theory
+LAW223,Environmental Law,LAW,theory
+LAW224,Moot Court,LAW,theory
+CIVIL111,Engineering Mechanics,CIVIL,theory
+CIVIL112,Calculus I,CIVIL,theory
+CIVIL113,Physics I,CIVIL,theory
+CIVIL114,Engineering Drawing,CIVIL,theory
+CIVIL121,Strength of Materials,CIVIL,theory
+CIVIL122,Calculus II,CIVIL,theory
+CIVIL123,Surveying,CIVIL,theory
+CIVIL124,Engineering Materials,CIVIL,theory
+CIVIL131,Structural Analysis I,CIVIL,theory
+CIVIL132,Fluid Mechanics,CIVIL,theory
+CIVIL133,Soil Mechanics,CIVIL,theory
+CIVIL134,Concrete Technology,CIVIL,theory
+CIVIL211,Structural Analysis II,CIVIL,theory
+CIVIL212,Hydrology,CIVIL,theory
+CIVIL213,Transportation Engineering,CIVIL,theory
+CIVIL214,Geotechnical Engineering,CIVIL,theory
+CIVIL221,Reinforced Concrete Design,CIVIL,theory
+CIVIL222,Environmental Engineering,CIVIL,theory
+CIVIL223,Construction Management,CIVIL,theory
+CIVIL224,Steel Structures,CIVIL,theory
+MATH111,Calculus I,MATH,theory
+MATH112,Linear Algebra,MATH,theory
+MATH113,Mathematical Logic,MATH,theory
+MATH114,English Communication,MATH,theory
+MATH121,Calculus II,MATH,theory
+MATH122,Differential Equations,MATH,theory
+MATH123,Real Analysis I,MATH,theory
+MATH124,Computer Programming,MATH,theory
+MATH131,Real Analysis II,MATH,theory
+MATH132,Abstract Algebra,MATH,theory
+MATH133,Probability Theory,MATH,theory
+MATH134,Numerical Analysis,MATH,theory
+ENG111,English Phonetics,ENG,theory
+ENG112,Introduction to Literature,ENG,theory
+ENG113,Grammar and Composition,ENG,theory
+ENG114,Study Skills,ENG,theory
+ENG121,Poetry,ENG,theory
+ENG122,Prose Writing,ENG,theory
+ENG123,Linguistics I,ENG,theory
+ENG124,Drama,ENG,theory
+ENG131,Fiction,ENG,theory
+ENG132,Linguistics II,ENG,theory
+ENG133,Literary Criticism,ENG,theory
+ENG134,Language Teaching,ENG,theory
+CSE435,Thesis Part II Lab,CSE,lab
+CSE425,Thesis Part I Lab,CSE,lab
+CSE415,Natural Language Processing Lab,CSE,lab
+CSE335,Cloud Computing Lab,CSE,lab
+CSE325,Mobile Application Development Lab,CSE,lab
+CSE315,Artificial Intelligence Lab,CSE,lab
+CSE235,Computer Networks Lab,CSE,lab
+CSE225,Operating Systems Lab,CSE,lab
+CSE215,Algorithms Lab,CSE,lab
+CSE135,Data Structures Lab,CSE,lab
+CSE125,Object Oriented Programming Lab,CSE,lab
+CSE115,Programming Fundamentals Lab,CSE,lab
+EEE415,Thesis Lab,EEE,lab
+EEE335,Power System Protection Lab,EEE,lab
+EEE325,Renewable Energy Lab,EEE,lab
+EEE315,Power System II Lab,EEE,lab
+EEE235,Electrical Machines II Lab,EEE,lab
+EEE225,Digital Electronics Lab,EEE,lab
+EEE215,Electronics II Lab,EEE,lab
+EEE135,Circuit Analysis II Lab,EEE,lab
+EEE125,Circuit Analysis I Lab,EEE,lab
+EEE115,Basic Electrical Engineering Lab,EEE,lab

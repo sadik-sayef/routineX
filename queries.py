@@ -65,15 +65,6 @@ def teacher_duties(conn, teacher_id):
                  partners=r[8] or "-") for r in cur.fetchall()]
 
 
-def teacher_list(conn):
-    """[(teacher_id, code, name, major, rank, dept)]"""
-    cur = conn.cursor()
-    cur.execute("SELECT t.teacher_id, COALESCE(t.teacher_code,''), t.name, COALESCE(t.major,''), "
-                "t.rank_type, COALESCE(d.dept_code,'') FROM teachers t "
-                "LEFT JOIN departments d ON d.dept_id = t.dept_id ORDER BY t.teacher_code, t.teacher_id")
-    return cur.fetchall()
-
-
 def counts(conn):
     """Small numbers for the admin dashboard."""
     cur = conn.cursor()

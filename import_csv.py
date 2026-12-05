@@ -14,7 +14,20 @@ FILES = {
     "teachers":    ["name", "dept", "rank_type"],
     "rooms":       ["building_no", "room_no", "capacity"],
 }
-OPTIONAL = {"teachers": ["major"]}      # major = subject code, e.g. BAN for Bangla teachers
+OPTIONAL = {
+    "teachers": ["major"],          # major = subject code, e.g. CSE for CSE teachers
+    "courses": ["course_type"],     # theory or lab (inferred from name if omitted)
+    "rooms": ["room_type"],         # classroom or lab (defaults to classroom)
+}
+VALID_RANKS = {
+    "lecturer": "Lecturer",
+    "senior lecturer": "Senior Lecturer",
+    "assistant professor": "Assistant Professor",
+    "associate professor": "Associate Professor",
+    "professor": "Professor",
+}
+VALID_COURSE_TYPES = {"theory", "lab"}
+VALID_ROOM_TYPES = {"classroom", "lab"}
 
 
 # ---------- Step 1: read CSV ----------
@@ -71,9 +84,28 @@ def validate():
     for ln, r in d["rooms"]:
         if not r["capacity"].isdigit() or int(r["capacity"]) <= 0:
             errors.append(f"rooms.csv line {ln}: capacity must be a positive number")
+        rt = (r.get("room_type") or "classroom").strip().lower()
+        if rt not in VALID_ROOM_TYPES:
+            errors.append(f"rooms.csv line {ln}: room_type must be classroom or lab")
+        else:
+            r["room_type"] = rt
+    for ln, r in d["courses"]:
+        raw_ct = (r.get("course_type") or "").strip().lower()
+        if not raw_ct:
+            r["course_type"] = "lab" if "lab" in r["course_name"].lower() else "theory"
+        elif raw_ct not in VALID_COURSE_TYPES:
+            errors.append(f"courses.csv line {ln}: course_type must be theory or lab")
+        else:
+            r["course_type"] = raw_ct
     for ln, r in d["teachers"]:
-        if r["rank_type"] not in ("senior", "junior"):
-            errors.append(f"teachers.csv line {ln}: rank_type must be senior or junior")
+        norm = VALID_RANKS.get(r["rank_type"].lower())
+        if not norm:
+            errors.append(
+                f"teachers.csv line {ln}: rank_type must be Lecturer, Senior Lecturer, "
+                f"Assistant Professor, Associate Professor, or Professor"
+            )
+        else:
+            r["rank_type"] = norm
     for ln, r in d["enrollments"]:
         if r["student_id"] not in student_ids:
             errors.append(f"enrollments.csv line {ln}: student {r['student_id']} not in students.csv")
@@ -85,6 +117,7 @@ def validate():
 # ---------- Step 3: save to MySQL ----------
 def save(conn, d):
     academic.ensure_teacher_columns(conn)
+    academic.ensure_course_room_types(conn)
     cur = conn.cursor()
 
     depts = {r["dept"] for n in ("students", "courses", "teachers") for _, r in d[n]}
@@ -106,8 +139,9 @@ def save(conn, d):
          for _, r in d["students"]])
 
     cur.executemany(
-        "INSERT IGNORE INTO courses (course_code, course_name, dept_id) VALUES (%s,%s,%s)",
-        [(r["course_code"], r["course_name"], dept_id[r["dept"]]) for _, r in d["courses"]])
+        "INSERT IGNORE INTO courses (course_code, course_name, dept_id, course_type) VALUES (%s,%s,%s,%s)",
+        [(r["course_code"], r["course_name"], dept_id[r["dept"]], r.get("course_type", "theory"))
+         for _, r in d["courses"]])
 
     cur.execute("SELECT name, dept_id FROM teachers")
     existing = set(cur.fetchall())
@@ -120,8 +154,9 @@ def save(conn, d):
     academic.generate_teacher_codes(conn)          # FBI for Ferdaush Bin Islam
 
     cur.executemany(
-        "INSERT IGNORE INTO rooms (building_id, room_no, capacity) VALUES (%s,%s,%s)",
-        [(bld_id[r["building_no"]], r["room_no"], int(r["capacity"])) for _, r in d["rooms"]])
+        "INSERT IGNORE INTO rooms (building_id, room_no, capacity, room_type) VALUES (%s,%s,%s,%s)",
+        [(bld_id[r["building_no"]], r["room_no"], int(r["capacity"]), r.get("room_type", "classroom"))
+         for _, r in d["rooms"]])
 
     cur.execute("SELECT course_code, course_id FROM courses")
     course_id = dict(cur.fetchall())
@@ -143,13 +178,13 @@ def save(conn, d):
 
 
 # ---------- Optional: remove all old data ----------
-CLEAR_TABLES = ("marks", "class_routine", "teacher_courses", "seat_plan", "invigilations",
+CLEAR_TABLES = ("class_routine", "teacher_courses", "seat_plan", "invigilations",
                 "exam_rooms", "exams", "enrollments",
                 "courses", "students", "teachers", "rooms", "buildings", "departments")
 
 
 def clear_all(conn):
-    """Delete all school data (keeps the admin account). Used before importing a new data set."""
+    """Delete all university data (keeps the admin account). Used before importing a new data set."""
     cur = conn.cursor()
     cur.execute("SET FOREIGN_KEY_CHECKS = 0")
     for table in CLEAR_TABLES:

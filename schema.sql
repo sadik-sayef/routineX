@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS students (
   dept_id INT NOT NULL,
   section VARCHAR(5),
   intake INT,
+  INDEX idx_students_dept_intake_sec (dept_id, intake, section),
   FOREIGN KEY (dept_id) REFERENCES departments(dept_id)
 );
 
@@ -20,6 +21,7 @@ CREATE TABLE IF NOT EXISTS courses (
   course_code VARCHAR(20) UNIQUE NOT NULL,
   course_name VARCHAR(150),
   dept_id INT,
+  course_type VARCHAR(10) NOT NULL DEFAULT 'theory',
   FOREIGN KEY (dept_id) REFERENCES departments(dept_id)
 );
 
@@ -27,6 +29,7 @@ CREATE TABLE IF NOT EXISTS enrollments (
   student_id VARCHAR(20),
   course_id INT,
   PRIMARY KEY (student_id, course_id),
+  INDEX idx_enrollments_course (course_id),
   FOREIGN KEY (student_id) REFERENCES students(student_id),
   FOREIGN KEY (course_id) REFERENCES courses(course_id)
 );
@@ -35,7 +38,7 @@ CREATE TABLE IF NOT EXISTS teachers (
   teacher_id INT AUTO_INCREMENT PRIMARY KEY,
   name VARCHAR(100) NOT NULL,
   dept_id INT,
-  rank_type ENUM('senior','junior') DEFAULT 'junior',
+  rank_type VARCHAR(30) DEFAULT 'Lecturer',
   major VARCHAR(10) NULL,
   teacher_code VARCHAR(20) NULL UNIQUE
 );
@@ -50,6 +53,7 @@ CREATE TABLE IF NOT EXISTS rooms (
   building_id INT NOT NULL,
   room_no VARCHAR(20) NOT NULL,
   capacity INT NOT NULL,
+  room_type VARCHAR(15) NOT NULL DEFAULT 'classroom',
   UNIQUE (building_id, room_no),
   FOREIGN KEY (building_id) REFERENCES buildings(building_id)
 );

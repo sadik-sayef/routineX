@@ -102,5 +102,8 @@ def login(conn, role, user_id, password):
     uid = user_id
     if role == "teacher":                  # the dashboard works with the database number
         cur.execute("SELECT teacher_id FROM teachers WHERE teacher_code = %s", (user_id,))
-        uid = str(cur.fetchone()[0])
+        tr = cur.fetchone()
+        if not tr:
+            return False, "Teacher record not found. Contact the admin.", None, None
+        uid = str(tr[0])
     return True, "Welcome!", _person(conn, role, user_id), uid

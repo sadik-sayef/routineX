@@ -68,12 +68,12 @@ class LoginFrame(ctk.CTkFrame):
         brand.grid(row=0, column=0, sticky="nsew")
         inner = ctk.CTkFrame(brand, fg_color="transparent")
         inner.place(relx=0.5, rely=0.5, anchor="center")
-        label(inner, "EXAM", 52, True, ON_PRIMARY).pack(anchor="w")
+        label(inner, "UNIVERSITY", 46, True, ON_PRIMARY).pack(anchor="w")
         label(inner, "ROUTINE", 52, True, ON_PRIMARY).pack(anchor="w")
-        label(inner, "Smart exam and class scheduling\nfor students and teachers.", 16, False,
+        label(inner, "Automated exam and class scheduling\nfor university students and teachers.", 16, False,
               ON_PRIMARY, justify="left").pack(anchor="w", pady=(10, 28))
-        for line in ("Your class and exam routine in one place",
-                     "Teachers enter marks and see their duty",
+        for line in ("Class and exam routines in one place",
+                     "Teachers view their class routine and exam duty",
                      "No clash for any student, teacher or room"):
             row = ctk.CTkFrame(inner, fg_color="transparent")
             row.pack(anchor="w", pady=5)
@@ -236,7 +236,7 @@ class App(ctk.CTk):
     def __init__(self):
         fonts.register_fonts()
         super().__init__()
-        self.title("Exam Routine System")
+        self.title("University Routine System")
         self.geometry("1180x760")
         self.minsize(1040, 680)
         self.configure(fg_color=BG)

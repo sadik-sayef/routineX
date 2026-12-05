@@ -2,10 +2,11 @@
 Gives every course an exam date and a time slot.
 
 Rules used here:
-  - A student can have only ONE exam per day, so two courses that share a
-    student must go on different days (conflict graph from Part 3).
-  - Exams are held only on EXAM_WEEKDAYS (Fri, Sat and the gap days are off).
-  - Each day has the time slots from the time_slots table (4 slots).
+  - A student/section can have only ONE exam per day AND never on two consecutive
+    calendar days (at least 1 full day break between exams, or 2+ days if no slot
+    is free).
+  - Exams are held on EXAM_WEEKDAYS (configurable by admin, e.g. Sat-Thu or all 7 days).
+  - Each day has the time slots from the time_slots table.
   - One room = one course in a slot, and a course needs enough room capacity
     (a big course may use more than one room).
 Teachers are handled later in Part 6.
@@ -16,10 +17,11 @@ from datetime import date, timedelta
 from db import get_connection
 from conflict_checker import load_enrollments, build_conflicts
 
-# ---------- Settings (change these) ----------
-START_DATE = date(2026, 11, 8)      # first possible exam date
-EXAM_WEEKDAYS = {6, 1, 3}           # Python weekday: Mon=0 ... Sun=6  -> Sun, Tue, Thu
-MAX_EXAM_DAYS = 60                  # safety limit
+# ---------- Settings (overridden by Time settings in the app) ----------
+START_DATE = date(2026, 11, 8)         # first possible exam date
+EXAM_WEEKDAYS = {6, 0, 1, 2, 3, 5}     # Python weekday: Mon=0 ... Sun=6 -> Sat-Thu
+MAX_EXAM_DAYS = 90                     # safety limit
+MIN_DAY_DIFF = 2                       # >= 2 calendar days apart => at least 1 full day break
 
 
 # ---------- Step 1: helpers ----------
@@ -62,22 +64,34 @@ def take_rooms(free, size):
 
 
 # ---------- Step 3: the scheduler ----------
-def schedule(course_size, neighbors, room_caps, slot_ids, num_days):
+def schedule(course_size, neighbors, room_caps, slot_ids, dates):
+    """DSATUR scheduler enforcing at least 1 full calendar day gap (MIN_DAY_DIFF=2)
+    between any two courses that share a student."""
+    num_days = len(dates)
     day_of, slot_of, rooms_used = {}, {}, {}
     free = {(d, s): list(room_caps) for d in range(num_days) for s in slot_ids}
     remaining = set(course_size)
 
-    def saturation(c):                         # how many different days neighbors already use
+    def blocked_dates(c):
+        """Calendar dates banned for c: same day or consecutive day of any scheduled neighbor."""
+        used_neighbor_dates = {dates[day_of[n]] for n in neighbors[c] if n in day_of}
+        return used_neighbor_dates
+
+    def is_banned(d_idx, used_neighbor_dates):
+        cur_date = dates[d_idx]
+        return any(abs((cur_date - nd).days) < MIN_DAY_DIFF for nd in used_neighbor_dates)
+
+    def saturation(c):                         # how many distinct neighbor exam dates constrain c
         return len({day_of[n] for n in neighbors[c] if n in day_of})
 
     while remaining:
         # hardest course first (DSATUR idea)
         c = max(sorted(remaining),
                 key=lambda x: (saturation(x), len(neighbors[x]), course_size[x]))
-        banned = {day_of[n] for n in neighbors[c] if n in day_of}
+        neighbor_dates = blocked_dates(c)
         placed = False
         for d in range(num_days):
-            if d in banned:
+            if is_banned(d, neighbor_dates):
                 continue
             for s in slot_ids:
                 idx = take_rooms(free[(d, s)], course_size[c])
@@ -96,14 +110,21 @@ def schedule(course_size, neighbors, room_caps, slot_ids, num_days):
 
 
 # ---------- Step 4: verify the result ----------
-def verify(enrollments, day_of):
+def verify(enrollments, day_of, dates):
     by_student = defaultdict(list)
     for student, course in enrollments:
-        by_student[student].append(day_of[course])
+        by_student[student].append(dates[day_of[course]])
     errors = []
-    for student, days in by_student.items():
-        if len(days) != len(set(days)):
-            errors.append(f"Student {student} has two exams on the same day")
+    for student, st_dates in by_student.items():
+        st_dates.sort()
+        for d1, d2 in zip(st_dates, st_dates[1:]):
+            diff = (d2 - d1).days
+            if diff == 0:
+                errors.append(f"Student {student} has two exams on the same day ({d1})")
+                break
+            if diff < MIN_DAY_DIFF:
+                errors.append(f"Student {student} has exams on consecutive days ({d1} and {d2})")
+                break
     return errors
 
 
@@ -128,17 +149,26 @@ def main():
     conn = get_connection()
     try:
         enrollments = load_enrollments(conn)
+        if not enrollments:
+            print("No enrollments found. Import CSV data first.")
+            return
         room_caps, slots = load_rooms_and_slots(conn)
+        if not room_caps:
+            print("No rooms found. Import CSV data first.")
+            return
+        if not slots:
+            print("No exam time slots configured. Check Time settings.")
+            return
         course_size, shared, neighbors = build_conflicts(enrollments)
 
         dates = make_exam_dates(START_DATE, EXAM_WEEKDAYS, MAX_EXAM_DAYS)
         day_of, slot_of, rooms_used = schedule(
-            course_size, neighbors, room_caps, sorted(slots), MAX_EXAM_DAYS)
+            course_size, neighbors, room_caps, sorted(slots), dates)
 
-        errors = verify(enrollments, day_of)
+        errors = verify(enrollments, day_of, dates)
         if errors:
             print("Verification failed:")
-            for e in errors:
+            for e in errors[:10]:
                 print(" -", e)
             return
 
@@ -153,7 +183,7 @@ def main():
         used_days = sorted({day_of[c] for c in course_size})
         print(f"\nExam days used: {len(used_days)} "
               f"({dates[used_days[0]]} to {dates[used_days[-1]]})")
-        print("Check passed: no student has two exams on the same day.")
+        print("Check passed: no student/section has exams on the same or consecutive days (at least 1 day break).")
 
         save_schedule(conn, [(c, dates[day_of[c]], slot_of[c]) for c in course_size])
         print("Routine saved to the 'exams' table.")
