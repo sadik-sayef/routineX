@@ -55,4 +55,3 @@ Architecture & Algorithms (Project Overview)
 3. UI & Reporting:
    - app.py, ui_kit.py, screens_admin.py, screens_teacher.py, screens_student.py, pdf_export.py
    - CustomTkinter desktop UI (light/dark mode, DM Sans font) and fpdf2 PDF export.
-i am the boss of Coding.
