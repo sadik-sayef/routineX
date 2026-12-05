@@ -1,8 +1,8 @@
-"""Semesters, teacher-course assignments, time settings and marks."""
+"""Semesters, teacher-course assignments, time settings and routine queries."""
 import json
 import re
 from collections import defaultdict
-from datetime import date, datetime
+from datetime import datetime
 
 from textfmt import subject_of
 
@@ -12,7 +12,7 @@ WEEK_ORDER = [6, 0, 1, 2, 3, 4, 5]                                   # week star
 ACADEMIC_SCHEMA = [
     """CREATE TABLE IF NOT EXISTS settings (
          skey VARCHAR(50) PRIMARY KEY,
-         svalue VARCHAR(200) NOT NULL)""",
+         svalue TEXT NOT NULL)""",
     """CREATE TABLE IF NOT EXISTS semesters (
          semester_id INT AUTO_INCREMENT PRIMARY KEY,
          name VARCHAR(60) UNIQUE NOT NULL,
@@ -24,8 +24,9 @@ ACADEMIC_SCHEMA = [
          semester_id INT NOT NULL,
          teacher_id INT NOT NULL,
          course_id INT NOT NULL,
+         intake INT NOT NULL DEFAULT 0,
          section VARCHAR(5) NOT NULL,
-         UNIQUE (semester_id, course_id, section),
+         UNIQUE KEY uq_tc_sem_course_intake_sec (semester_id, course_id, intake, section),
          FOREIGN KEY (semester_id) REFERENCES semesters(semester_id) ON DELETE CASCADE,
          FOREIGN KEY (teacher_id) REFERENCES teachers(teacher_id) ON DELETE CASCADE,
          FOREIGN KEY (course_id) REFERENCES courses(course_id) ON DELETE CASCADE)""",
@@ -41,17 +42,6 @@ ACADEMIC_SCHEMA = [
          UNIQUE (semester_id, room_id, weekday, period_no),
          FOREIGN KEY (assignment_id) REFERENCES teacher_courses(id) ON DELETE CASCADE,
          FOREIGN KEY (room_id) REFERENCES rooms(room_id) ON DELETE CASCADE)""",
-    """CREATE TABLE IF NOT EXISTS marks (
-         semester_id INT NOT NULL,
-         student_id VARCHAR(20) NOT NULL,
-         course_id INT NOT NULL,
-         marks DECIMAL(6,2) NOT NULL,
-         updated_by INT NULL,
-         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-         PRIMARY KEY (semester_id, student_id, course_id),
-         FOREIGN KEY (semester_id) REFERENCES semesters(semester_id) ON DELETE CASCADE,
-         FOREIGN KEY (student_id) REFERENCES students(student_id) ON DELETE CASCADE,
-         FOREIGN KEY (course_id) REFERENCES courses(course_id) ON DELETE CASCADE)""",
 ]
 
 
@@ -62,14 +52,55 @@ def _has_column(cur, table, column):
 
 
 def ensure_teacher_columns(conn):
-    """Teachers get a major (subject code) and a teacher code (initials)."""
+    """Teachers get a major (subject code), a teacher code (initials), and university designation."""
     cur = conn.cursor()
     if not _has_column(cur, "teachers", "major"):
         cur.execute("ALTER TABLE teachers ADD COLUMN major VARCHAR(10) NULL")
     if not _has_column(cur, "teachers", "teacher_code"):
         cur.execute("ALTER TABLE teachers ADD COLUMN teacher_code VARCHAR(20) NULL, "
                     "ADD UNIQUE KEY uq_teacher_code (teacher_code)")
+    cur.execute("ALTER TABLE teachers MODIFY COLUMN rank_type VARCHAR(30) DEFAULT 'Lecturer'")
     conn.commit()
+
+
+def ensure_teacher_courses_intake(conn):
+    """Migrate older teacher_courses tables that lacked an intake column."""
+    cur = conn.cursor()
+    if not _has_column(cur, "teacher_courses", "intake"):
+        cur.execute("ALTER TABLE teacher_courses ADD COLUMN intake INT NOT NULL DEFAULT 0 AFTER course_id")
+        try:
+            cur.execute(
+                "UPDATE teacher_courses tc "
+                "JOIN (SELECT e.course_id, s.section, MIN(s.intake) AS intake "
+                "        FROM enrollments e JOIN students s ON s.student_id = e.student_id "
+                "       GROUP BY e.course_id, s.section) x "
+                "  ON x.course_id = tc.course_id AND x.section = tc.section "
+                "SET tc.intake = x.intake WHERE tc.intake = 0"
+            )
+        except Exception:
+            pass
+        # Replace old UNIQUE(semester_id, course_id, section) with intake-aware unique key
+        cur.execute(
+            "SELECT DISTINCT index_name FROM information_schema.statistics "
+            "WHERE table_schema = DATABASE() AND table_name = 'teacher_courses' "
+            "AND non_unique = 0 AND index_name <> 'PRIMARY'"
+        )
+        indexes = [r[0] for r in cur.fetchall()]
+        if "uq_tc_sem_course_intake_sec" not in indexes:
+            try:
+                cur.execute(
+                    "ALTER TABLE teacher_courses "
+                    "ADD UNIQUE KEY uq_tc_sem_course_intake_sec (semester_id, course_id, intake, section)"
+                )
+            except Exception:
+                pass
+            for idx in indexes:
+                if idx != "uq_tc_sem_course_intake_sec":
+                    try:
+                        cur.execute(f"ALTER TABLE teacher_courses DROP INDEX `{idx}`")
+                    except Exception:
+                        pass
+        conn.commit()
 
 
 TITLES = {"mr", "mrs", "ms", "miss", "dr", "prof", "professor", "sir", "madam"}
@@ -115,6 +146,17 @@ def fill_teacher_defaults(conn):
         conn.rollback()
 
 
+def ensure_course_room_types(conn):
+    """Ensure courses.course_type (theory/lab) and rooms.room_type (classroom/lab) exist."""
+    cur = conn.cursor()
+    if not _has_column(cur, "courses", "course_type"):
+        cur.execute("ALTER TABLE courses ADD COLUMN course_type VARCHAR(10) NOT NULL DEFAULT 'theory'")
+        cur.execute("UPDATE courses SET course_type = 'lab' WHERE LOWER(course_name) LIKE '%lab%'")
+    if not _has_column(cur, "rooms", "room_type"):
+        cur.execute("ALTER TABLE rooms ADD COLUMN room_type VARCHAR(15) NOT NULL DEFAULT 'classroom'")
+    conn.commit()
+
+
 def ensure_tables(conn):
     cur = conn.cursor()
     for stmt in ACADEMIC_SCHEMA:
@@ -122,20 +164,20 @@ def ensure_tables(conn):
     cur.execute("ALTER TABLE settings MODIFY svalue TEXT NOT NULL")
     conn.commit()
     ensure_teacher_columns(conn)
+    ensure_course_room_types(conn)
+    ensure_teacher_courses_intake(conn)
     fill_teacher_defaults(conn)
 
 
 # ---------------------------------------------------------------- settings
-DEFAULT_BREAKS = [{"name": "Snacks break", "start": "10:30", "dur": "00:15"},
-                  {"name": "Lunch break", "start": "12:30", "dur": "00:30"}]
+DEFAULT_BREAKS = []
 
 DEFAULTS = {
     "exam_start": "09:00", "exam_duration": "02:00", "exam_gap": "00:30", "exam_slots": "4",
-    "exam_days": "6,1,3",
-    "class_start": "08:30", "class_duration": "00:45", "class_gap": "00:05", "class_periods": "6",
+    "exam_days": "6,0,1,2,3,5",
+    "class_start": "08:15", "class_duration": "01:30", "class_gap": "00:00", "class_periods": "6",
     "class_days": "6,0,1,2,3", "classes_per_week": "2",
     "class_breaks": json.dumps(DEFAULT_BREAKS),
-    "max_marks": "100",
 }
 
 
@@ -349,18 +391,20 @@ def semester_text(sem):
 
 # ------------------------------------------------------------- assignments
 def sections_for_course(conn, course_id):
+    """Returns [(intake, section, student_count)] for a course."""
     cur = conn.cursor()
-    cur.execute("SELECT s.section, COUNT(*) FROM enrollments e "
+    cur.execute("SELECT s.intake, s.section, COUNT(*) FROM enrollments e "
                 "JOIN students s ON s.student_id = e.student_id "
-                "WHERE e.course_id = %s GROUP BY s.section ORDER BY s.section", (course_id,))
+                "WHERE e.course_id = %s GROUP BY s.intake, s.section ORDER BY s.intake, s.section",
+                (course_id,))
     return cur.fetchall()
 
 
-def add_assignment(conn, semester_id, teacher_id, course_id, section):
+def add_assignment(conn, semester_id, teacher_id, course_id, intake, section):
     cur = conn.cursor()
-    cur.execute("INSERT INTO teacher_courses (semester_id, teacher_id, course_id, section) "
-                "VALUES (%s,%s,%s,%s) ON DUPLICATE KEY UPDATE teacher_id = %s",
-                (semester_id, teacher_id, course_id, section, teacher_id))
+    cur.execute("INSERT INTO teacher_courses (semester_id, teacher_id, course_id, intake, section) "
+                "VALUES (%s,%s,%s,%s,%s) ON DUPLICATE KEY UPDATE teacher_id = %s",
+                (semester_id, teacher_id, course_id, int(intake), section, teacher_id))
     conn.commit()
 
 
@@ -379,26 +423,32 @@ def clear_assignments(conn, semester_id):
 def list_assignments(conn, semester_id, text=""):
     cur = conn.cursor()
     cur.execute(
-        "SELECT a.id, t.teacher_id, t.name, c.course_code, c.course_name, a.section, "
-        "       (SELECT COUNT(*) FROM enrollments e JOIN students s ON s.student_id = e.student_id "
-        "         WHERE e.course_id = a.course_id AND s.section = a.section), "
-        "       COALESCE(t.teacher_code, ''), COALESCE(t.major, '') "
-        "FROM teacher_courses a JOIN teachers t ON t.teacher_id = a.teacher_id "
+        "SELECT a.id, t.teacher_id, t.name, c.course_code, c.course_name, "
+        "       COALESCE(c.course_type, 'theory'), a.intake, a.section, "
+        "       COALESCE(cnt.n, 0), COALESCE(t.teacher_code, ''), COALESCE(t.major, '') "
+        "FROM teacher_courses a "
+        "JOIN teachers t ON t.teacher_id = a.teacher_id "
         "JOIN courses c ON c.course_id = a.course_id "
-        "WHERE a.semester_id = %s ORDER BY c.course_code, a.section, t.teacher_id", (semester_id,))
+        "LEFT JOIN (SELECT e.course_id, s.intake, s.section, COUNT(*) AS n "
+        "             FROM enrollments e JOIN students s ON s.student_id = e.student_id "
+        "            GROUP BY e.course_id, s.intake, s.section) cnt "
+        "  ON cnt.course_id = a.course_id AND cnt.intake = a.intake AND cnt.section = a.section "
+        "WHERE a.semester_id = %s ORDER BY c.course_code, a.intake, a.section, t.teacher_id", (semester_id,))
     rows = [dict(id=r[0], teacher_id=r[1], teacher=r[2], code=r[3], course=r[4],
-                 section=r[5], size=r[6], teacher_code=r[7], major=r[8]) for r in cur.fetchall()]
+                 ctype=r[5].title(), intake=r[6], section=r[7], size=r[8],
+                 teacher_code=r[9], major=r[10]) for r in cur.fetchall()]
     text = text.strip().lower().replace(" ", "")
     if text:
         rows = [r for r in rows if text in r["teacher"].lower().replace(" ", "")
                 or text in r["code"].lower() or text in r["course"].lower().replace(" ", "")
+                or text == r["ctype"].lower() or text == str(r["intake"])
                 or text == r["section"].lower() or text == r["teacher_code"].lower()
                 or text == r["major"].lower()]
     return rows
 
 
 def teachers_for_course(conn, course_id):
-    """Teachers whose major matches the subject of the course (BAN10 -> major BAN).
+    """Teachers whose major matches the subject of the course (CSE111 -> major CSE).
     Returns (teachers, matched). If nobody matches, every teacher is returned and matched is False."""
     cur = conn.cursor()
     cur.execute("SELECT course_code FROM courses WHERE course_id = %s", (course_id,))
@@ -412,8 +462,8 @@ def teachers_for_course(conn, course_id):
 
 
 def auto_assign(conn, semester_id):
-    """Give a teacher to every course + section that has none, matching the teacher's major
-    with the course subject (BAN10 -> teachers with major BAN) and sharing the work fairly.
+    """Give a teacher to every course + intake + section that has none, matching the teacher's major
+    with the course subject (CSE111 -> teachers with major CSE) and sharing the work fairly.
     Returns (added, without_major_match)."""
     cur = conn.cursor()
     cur.execute("SELECT teacher_id, COALESCE(major,'') FROM teachers ORDER BY teacher_id")
@@ -421,20 +471,18 @@ def auto_assign(conn, semester_id):
     if not teachers:
         return 0, 0
     cur.execute("SELECT course_id, course_code FROM courses")
-    subject = {cid: subject_of(code) for cid, code in cur.fetchall()}
-    code_of = {}
-    cur.execute("SELECT course_id, course_code FROM courses")
     code_of = dict(cur.fetchall())
-    cur.execute("SELECT e.course_id, s.section FROM enrollments e "
-                "JOIN students s ON s.student_id = e.student_id GROUP BY e.course_id, s.section")
-    pairs = sorted(cur.fetchall(), key=lambda p: (code_of[p[0]], p[1]))
-    cur.execute("SELECT teacher_id, course_id, section FROM teacher_courses WHERE semester_id=%s",
+    subject = {cid: subject_of(code) for cid, code in code_of.items()}
+    cur.execute("SELECT e.course_id, s.intake, s.section FROM enrollments e "
+                "JOIN students s ON s.student_id = e.student_id GROUP BY e.course_id, s.intake, s.section")
+    pairs = sorted(cur.fetchall(), key=lambda p: (code_of[p[0]], p[1], p[2]))
+    cur.execute("SELECT teacher_id, course_id, intake, section FROM teacher_courses WHERE semester_id=%s",
                 (semester_id,))
     load = defaultdict(int)
     done = set()
-    for tid, cid, sec in cur.fetchall():
+    for tid, cid, intake, sec in cur.fetchall():
         load[tid] += 1
-        done.add((cid, sec))
+        done.add((cid, intake, sec))
 
     by_major = defaultdict(list)
     for tid, major in teachers:
@@ -442,8 +490,8 @@ def auto_assign(conn, semester_id):
     everyone = [t[0] for t in teachers]
 
     rows, unmatched = [], 0
-    for cid, sec in pairs:
-        if (cid, sec) in done:
+    for cid, intake, sec in pairs:
+        if (cid, intake, sec) in done:
             continue
         pool = by_major.get(subject[cid])
         if not pool:
@@ -451,32 +499,64 @@ def auto_assign(conn, semester_id):
             unmatched += 1
         tid = min(pool, key=lambda t: (load[t], t))
         load[tid] += 1
-        rows.append((semester_id, tid, cid, sec))
-    cur.executemany("INSERT INTO teacher_courses (semester_id, teacher_id, course_id, section) "
-                    "VALUES (%s,%s,%s,%s)", rows)
+        rows.append((semester_id, tid, cid, intake, sec))
+    cur.executemany("INSERT INTO teacher_courses (semester_id, teacher_id, course_id, intake, section) "
+                    "VALUES (%s,%s,%s,%s,%s)", rows)
     conn.commit()
     return len(rows), unmatched
 
 
-def exam_routine_rows(conn):
-    """The full exam routine, one row per exam room (for the admin table and the PDF)."""
+def exam_routine_rows(conn, dept=None, intake=None, section=None):
+    """Exam routine rows (one row per exam room). Optionally filtered by dept, intake, and/or section."""
     cur = conn.cursor()
-    cur.execute(
-        "SELECT er.exam_date, ts.start_time, ts.end_time, c.course_code, c.course_name, "
-        "       COALESCE(d.dept_code,''), b.building_no, r.room_no, "
-        "       (SELECT COUNT(*) FROM seat_plan sp WHERE sp.exam_room_id = er.id), "
-        "       (SELECT MIN(seat_no) FROM seat_plan sp WHERE sp.exam_room_id = er.id), "
-        "       (SELECT MAX(seat_no) FROM seat_plan sp WHERE sp.exam_room_id = er.id), "
-        "       (SELECT GROUP_CONCAT(t.name ORDER BY t.teacher_id SEPARATOR ', ') "
-        "          FROM invigilations i JOIN teachers t ON t.teacher_id = i.teacher_id "
-        "         WHERE i.exam_room_id = er.id) "
-        "FROM exam_rooms er JOIN exams e ON e.exam_id = er.exam_id "
-        "JOIN courses c ON c.course_id = e.course_id "
-        "LEFT JOIN departments d ON d.dept_id = c.dept_id "
-        "JOIN rooms r ON r.room_id = er.room_id JOIN buildings b ON b.building_id = r.building_id "
-        "JOIN time_slots ts ON ts.slot_id = er.slot_id "
-        "ORDER BY er.exam_date, er.slot_id, c.course_code, b.building_no, r.room_no")
-    return [dict(date=r[0], start=_t(r[1]), end=_t(r[2]), code=r[3], course=r[4], klass=r[5],
+    if not (dept or intake is not None or section):
+        cur.execute(
+            "SELECT er.exam_date, ts.start_time, ts.end_time, c.course_code, c.course_name, "
+            "       COALESCE(d.dept_code,''), b.building_no, r.room_no, "
+            "       (SELECT COUNT(*) FROM seat_plan sp WHERE sp.exam_room_id = er.id), "
+            "       (SELECT MIN(seat_no) FROM seat_plan sp WHERE sp.exam_room_id = er.id), "
+            "       (SELECT MAX(seat_no) FROM seat_plan sp WHERE sp.exam_room_id = er.id), "
+            "       (SELECT GROUP_CONCAT(t.name ORDER BY t.teacher_id SEPARATOR ', ') "
+            "          FROM invigilations i JOIN teachers t ON t.teacher_id = i.teacher_id "
+            "         WHERE i.exam_room_id = er.id) "
+            "FROM exam_rooms er JOIN exams e ON e.exam_id = er.exam_id "
+            "JOIN courses c ON c.course_id = e.course_id "
+            "LEFT JOIN departments d ON d.dept_id = c.dept_id "
+            "JOIN rooms r ON r.room_id = er.room_id JOIN buildings b ON b.building_id = r.building_id "
+            "JOIN time_slots ts ON ts.slot_id = er.slot_id "
+            "ORDER BY er.exam_date, er.slot_id, c.course_code, b.building_no, r.room_no")
+    else:
+        where, params = [], []
+        if dept:
+            where.append("sd.dept_code = %s")
+            params.append(dept)
+        if intake is not None:
+            where.append("s.intake = %s")
+            params.append(int(intake))
+        if section:
+            where.append("s.section = %s")
+            params.append(section)
+        cur.execute(
+            "SELECT er.exam_date, ts.start_time, ts.end_time, c.course_code, c.course_name, "
+            "       COALESCE(d.dept_code,''), b.building_no, r.room_no, "
+            "       COUNT(sp.id), MIN(sp.seat_no), MAX(sp.seat_no), "
+            "       (SELECT GROUP_CONCAT(t.name ORDER BY t.teacher_id SEPARATOR ', ') "
+            "          FROM invigilations i JOIN teachers t ON t.teacher_id = i.teacher_id "
+            "         WHERE i.exam_room_id = er.id) "
+            "FROM exam_rooms er JOIN exams e ON e.exam_id = er.exam_id "
+            "JOIN courses c ON c.course_id = e.course_id "
+            "LEFT JOIN departments d ON d.dept_id = c.dept_id "
+            "JOIN rooms r ON r.room_id = er.room_id JOIN buildings b ON b.building_id = r.building_id "
+            "JOIN time_slots ts ON ts.slot_id = er.slot_id "
+            "JOIN seat_plan sp ON sp.exam_room_id = er.id "
+            "JOIN students s ON s.student_id = sp.student_id "
+            "JOIN departments sd ON sd.dept_id = s.dept_id "
+            f"WHERE {' AND '.join(where)} "
+            "GROUP BY er.id, er.exam_date, er.slot_id, ts.start_time, ts.end_time, "
+            "         c.course_code, c.course_name, d.dept_code, b.building_no, r.room_no "
+            "ORDER BY er.exam_date, er.slot_id, c.course_code, b.building_no, r.room_no",
+            tuple(params))
+    return [dict(date=r[0], start=_t(r[1]), end=_t(r[2]), code=r[3], course=r[4], dept=r[5],
                  room=f"{r[6]}-{r[7]}", students=r[8], first=r[9] or 0, last=r[10] or 0,
                  teachers=r[11] or "-") for r in cur.fetchall()]
 
@@ -491,10 +571,10 @@ def student_timetable(conn, student_id, semester_id):
     cur = conn.cursor()
     cur.execute(
         "SELECT cr.weekday, cr.period_no, cr.start_time, cr.end_time, c.course_code, c.course_name, "
-        "       t.name, b.building_no, r.room_no "
+        "       t.name, COALESCE(t.teacher_code,''), b.building_no, r.room_no "
         "FROM students s "
         "JOIN enrollments e ON e.student_id = s.student_id "
-        "JOIN teacher_courses a ON a.course_id = e.course_id AND a.section = s.section "
+        "JOIN teacher_courses a ON a.course_id = e.course_id AND a.intake = s.intake AND a.section = s.section "
         "     AND a.semester_id = %s "
         "JOIN class_routine cr ON cr.assignment_id = a.id "
         "JOIN courses c ON c.course_id = a.course_id "
@@ -502,7 +582,7 @@ def student_timetable(conn, student_id, semester_id):
         "JOIN rooms r ON r.room_id = cr.room_id JOIN buildings b ON b.building_id = r.building_id "
         "WHERE s.student_id = %s ORDER BY cr.weekday, cr.period_no", (semester_id, student_id))
     return [dict(day=r[0], period=r[1], start=_t(r[2]), end=_t(r[3]), code=r[4], course=r[5],
-                 teacher=r[6], room=f"{r[7]}-{r[8]}") for r in cur.fetchall()]
+                 teacher=r[6], teacher_code=r[7], room=f"{r[8]}-{r[9]}") for r in cur.fetchall()]
 
 
 def student_courses(conn, student_id, semester_id):
@@ -512,152 +592,196 @@ def student_courses(conn, student_id, semester_id):
         "SELECT c.course_id, c.course_code, c.course_name, t.name "
         "FROM students s JOIN enrollments e ON e.student_id = s.student_id "
         "JOIN courses c ON c.course_id = e.course_id "
-        "LEFT JOIN teacher_courses a ON a.course_id = e.course_id AND a.section = s.section "
+        "LEFT JOIN teacher_courses a ON a.course_id = e.course_id AND a.intake = s.intake AND a.section = s.section "
         "     AND a.semester_id = %s "
         "LEFT JOIN teachers t ON t.teacher_id = a.teacher_id "
         "WHERE s.student_id = %s ORDER BY c.course_code", (semester_id, student_id))
     return [dict(course_id=r[0], code=r[1], course=r[2], teacher=r[3]) for r in cur.fetchall()]
 
 
-def student_marks(conn, student_id, semester_id):
-    cur = conn.cursor()
-    cur.execute("SELECT course_id, marks FROM marks WHERE semester_id=%s AND student_id=%s",
-                (semester_id, student_id))
-    return {r[0]: float(r[1]) for r in cur.fetchall()}
-
-
 def teacher_assignments(conn, teacher_id, semester_id):
     cur = conn.cursor()
     cur.execute(
-        "SELECT a.id, a.course_id, c.course_code, c.course_name, a.section, "
+        "SELECT a.id, a.course_id, c.course_code, c.course_name, a.intake, a.section, "
         "       COALESCE(d.dept_code,''), "
         "       (SELECT COUNT(*) FROM enrollments e JOIN students s ON s.student_id = e.student_id "
-        "         WHERE e.course_id = a.course_id AND s.section = a.section) "
+        "         WHERE e.course_id = a.course_id AND s.intake = a.intake AND s.section = a.section) "
         "FROM teacher_courses a JOIN courses c ON c.course_id = a.course_id "
         "LEFT JOIN departments d ON d.dept_id = c.dept_id "
-        "WHERE a.teacher_id = %s AND a.semester_id = %s ORDER BY c.course_code, a.section",
+        "WHERE a.teacher_id = %s AND a.semester_id = %s ORDER BY c.course_code, a.intake, a.section",
         (teacher_id, semester_id))
-    return [dict(id=r[0], course_id=r[1], code=r[2], course=r[3], section=r[4],
-                 klass=r[5], size=r[6]) for r in cur.fetchall()]
+    return [dict(id=r[0], course_id=r[1], code=r[2], course=r[3], intake=r[4], section=r[5],
+                 dept=r[6], size=r[7]) for r in cur.fetchall()]
 
 
 def teacher_timetable(conn, teacher_id, semester_id):
     cur = conn.cursor()
     cur.execute(
         "SELECT cr.weekday, cr.period_no, cr.start_time, cr.end_time, c.course_code, c.course_name, "
-        "       a.section, b.building_no, r.room_no, a.id "
+        "       a.intake, a.section, b.building_no, r.room_no, a.id "
         "FROM teacher_courses a JOIN class_routine cr ON cr.assignment_id = a.id "
         "JOIN courses c ON c.course_id = a.course_id "
         "JOIN rooms r ON r.room_id = cr.room_id JOIN buildings b ON b.building_id = r.building_id "
         "WHERE a.teacher_id = %s AND a.semester_id = %s ORDER BY cr.weekday, cr.period_no",
         (teacher_id, semester_id))
     return [dict(day=r[0], period=r[1], start=_t(r[2]), end=_t(r[3]), code=r[4], course=r[5],
-                 section=r[6], room=f"{r[7]}-{r[8]}", assignment=r[9]) for r in cur.fetchall()]
+                 intake=r[6], section=r[7], room=f"{r[8]}-{r[9]}", assignment=r[10]) for r in cur.fetchall()]
 
 
-def assignment_exam_rooms(conn, course_id, section):
-    """Exam date, time and the rooms where this section's students sit."""
+def assignment_exam_rooms(conn, course_id, intake, section):
+    """Exam date, time and the rooms where this intake + section's students sit."""
     cur = conn.cursor()
     cur.execute(
         "SELECT er.exam_date, ts.start_time, ts.end_time, b.building_no, r.room_no, "
         "       COUNT(*), MIN(sp.seat_no), MAX(sp.seat_no) "
         "FROM exams e JOIN exam_rooms er ON er.exam_id = e.exam_id "
         "JOIN seat_plan sp ON sp.exam_room_id = er.id "
-        "JOIN students s ON s.student_id = sp.student_id AND s.section = %s "
+        "JOIN students s ON s.student_id = sp.student_id AND s.intake = %s AND s.section = %s "
         "JOIN rooms r ON r.room_id = er.room_id JOIN buildings b ON b.building_id = r.building_id "
         "JOIN time_slots ts ON ts.slot_id = er.slot_id "
         "WHERE e.course_id = %s "
         "GROUP BY er.id, er.exam_date, ts.start_time, ts.end_time, b.building_no, r.room_no "
-        "ORDER BY er.exam_date", (section, course_id))
+        "ORDER BY er.exam_date", (int(intake), section, course_id))
     return [dict(date=r[0], start=_t(r[1]), end=_t(r[2]), room=f"{r[3]}-{r[4]}",
                  students=r[5], first=r[6], last=r[7]) for r in cur.fetchall()]
 
 
-def section_timetable(conn, klass, section, semester_id):
-    """Weekly timetable of one class (department code) + section, for the admin preview."""
+def section_timetable(conn, dept, intake, section, semester_id):
+    """Weekly timetable of one student department + intake + section (includes cross-dept courses)."""
     cur = conn.cursor()
     cur.execute(
         "SELECT cr.weekday, cr.period_no, cr.start_time, cr.end_time, c.course_code, c.course_name, "
-        "       t.name, b.building_no, r.room_no "
+        "       t.name, COALESCE(t.teacher_code,''), b.building_no, r.room_no "
         "FROM teacher_courses a JOIN class_routine cr ON cr.assignment_id = a.id "
         "JOIN courses c ON c.course_id = a.course_id "
-        "JOIN departments d ON d.dept_id = c.dept_id "
         "JOIN teachers t ON t.teacher_id = a.teacher_id "
         "JOIN rooms r ON r.room_id = cr.room_id JOIN buildings b ON b.building_id = r.building_id "
-        "WHERE a.semester_id = %s AND d.dept_code = %s AND a.section = %s "
-        "ORDER BY cr.weekday, cr.period_no", (semester_id, klass, section))
+        "WHERE a.semester_id = %s AND a.intake = %s AND a.section = %s "
+        "  AND EXISTS (SELECT 1 FROM enrollments e "
+        "                JOIN students s ON s.student_id = e.student_id "
+        "                JOIN departments d ON d.dept_id = s.dept_id "
+        "               WHERE e.course_id = a.course_id AND s.intake = a.intake "
+        "                 AND s.section = a.section AND d.dept_code = %s) "
+        "ORDER BY cr.weekday, cr.period_no", (semester_id, int(intake), section, dept))
     return [dict(day=r[0], period=r[1], start=_t(r[2]), end=_t(r[3]), code=r[4], course=r[5],
-                 teacher=r[6], room=f"{r[7]}-{r[8]}") for r in cur.fetchall()]
+                 teacher=r[6], teacher_code=r[7], room=f"{r[8]}-{r[9]}") for r in cur.fetchall()]
 
 
-def class_and_sections(conn):
-    """[(dept_code, [sections])] for the admin preview boxes."""
+def full_class_routine(conn, semester_id, dept=None):
+    """All scheduled class routine entries grouped by student (dept, intake, section).
+    Optionally filtered to one department (`dept`). Includes cross-department courses."""
     cur = conn.cursor()
-    cur.execute("SELECT d.dept_code, s.section FROM students s JOIN departments d "
-                "ON d.dept_id = s.dept_id GROUP BY d.dept_code, s.section ORDER BY 1, 2")
-    out = defaultdict(list)
-    for dept, sec in cur.fetchall():
-        out[dept].append(sec)
-    return dict(out)
-
-
-# ------------------------------------------------------------------- marks
-def grade_for(marks, max_marks):
-    """Bangladesh style letter grade from the percentage."""
-    p = marks * 100.0 / max_marks if max_marks else 0
-    for limit, letter in ((80, "A+"), (70, "A"), (60, "A-"), (50, "B"), (40, "C"), (33, "D")):
-        if p >= limit:
-            return letter
-    return "F"
-
-
-def marks_roster(conn, semester_id, course_id, section):
-    cur = conn.cursor()
+    dept_sql = "AND sd.dept_code = %s " if dept else ""
+    params = (semester_id, dept) if dept else (semester_id,)
     cur.execute(
-        "SELECT s.student_id, s.name, m.marks FROM enrollments e "
-        "JOIN students s ON s.student_id = e.student_id AND s.section = %s "
-        "LEFT JOIN marks m ON m.student_id = s.student_id AND m.course_id = e.course_id "
-        "     AND m.semester_id = %s "
-        "WHERE e.course_id = %s ORDER BY s.student_id", (section, semester_id, course_id))
-    return [dict(student_id=r[0], name=r[1], marks=None if r[2] is None else float(r[2]))
-            for r in cur.fetchall()]
+        "SELECT sd.dept_code, a.intake, a.section, cr.weekday, cr.period_no, cr.start_time, cr.end_time, "
+        "       c.course_code, c.course_name, t.name, COALESCE(t.teacher_code,''), b.building_no, r.room_no "
+        "FROM teacher_courses a JOIN class_routine cr ON cr.assignment_id = a.id "
+        "JOIN courses c ON c.course_id = a.course_id "
+        "JOIN teachers t ON t.teacher_id = a.teacher_id "
+        "JOIN rooms r ON r.room_id = cr.room_id JOIN buildings b ON b.building_id = r.building_id "
+        "JOIN (SELECT DISTINCT e.course_id, s.intake, s.section, d.dept_code "
+        "        FROM enrollments e JOIN students s ON s.student_id = e.student_id "
+        "        JOIN departments d ON d.dept_id = s.dept_id) sd "
+        "  ON sd.course_id = a.course_id AND sd.intake = a.intake AND sd.section = a.section "
+        f"WHERE a.semester_id = %s {dept_sql}"
+        "ORDER BY sd.dept_code, a.intake, a.section, cr.weekday, cr.period_no", params)
+    grouped = defaultdict(list)
+    for r in cur.fetchall():
+        grouped[(r[0], r[1], r[2])].append(
+            dict(day=r[3], period=r[4], start=_t(r[5]), end=_t(r[6]), code=r[7], course=r[8],
+                 teacher=r[9], teacher_code=r[10], room=f"{r[11]}-{r[12]}")
+        )
+    cur.execute(
+        "SELECT d.dept_code, s.intake, s.section, COUNT(*) "
+        "FROM students s JOIN departments d ON d.dept_id = s.dept_id "
+        "GROUP BY d.dept_code, s.intake, s.section"
+    )
+    sizes = {(r[0], r[1], r[2]): r[3] for r in cur.fetchall()}
+    return [dict(dept=k[0], intake=k[1], section=k[2], students=sizes.get(k, 0), items=grouped[k])
+            for k in sorted(grouped, key=lambda x: (x[0], x[1], x[2]))]
 
 
-def save_marks(conn, semester_id, teacher_id, assignment_id, entries, max_marks):
-    """entries = [(student_id, text)]. Empty text = no marks. Returns (ok, message)."""
+def exam_routine_by_section(conn, semester_id=None, dept=None, intake=None, section=None):
+    """Exam routine grouped by (dept, intake, section) for BUBT-style per-section Exam Routine PDF."""
     cur = conn.cursor()
-    cur.execute("SELECT course_id, section FROM teacher_courses "
-                "WHERE id=%s AND teacher_id=%s AND semester_id=%s",
-                (assignment_id, teacher_id, semester_id))
-    r = cur.fetchone()
-    if not r:
-        return False, "This course is not assigned to you."
-    course_id, section = r
-    cur.execute("SELECT s.student_id FROM enrollments e JOIN students s "
-                "ON s.student_id = e.student_id AND s.section = %s WHERE e.course_id = %s",
-                (section, course_id))
-    valid = {x[0] for x in cur.fetchall()}
-    rows, deletes = [], []
-    for sid, text in entries:
-        text = str(text).strip()
-        if sid not in valid:
-            continue
-        if text == "":
-            deletes.append(sid)
-            continue
-        try:
-            value = float(text)
-        except ValueError:
-            return False, f"Marks for {sid} must be a number."
-        if value < 0 or value > max_marks:
-            return False, f"Marks for {sid} must be between 0 and {max_marks}."
-        rows.append((semester_id, sid, course_id, value, teacher_id))
-    for r in rows:
-        cur.execute(
-            "INSERT INTO marks (semester_id, student_id, course_id, marks, updated_by) "
-            "VALUES (%s,%s,%s,%s,%s) ON DUPLICATE KEY UPDATE marks=%s, updated_by=%s",
-            r + (r[3], r[4]))
-    cur.executemany("DELETE FROM marks WHERE semester_id=%s AND student_id=%s AND course_id=%s",
-                    [(semester_id, sid, course_id) for sid in deletes])
-    conn.commit()
-    return True, f"Saved marks for {len(rows)} student(s)."
+    cur.execute("SELECT MIN(exam_date) FROM exams WHERE exam_date IS NOT NULL")
+    first_row = cur.fetchone()
+    first_date = first_row[0] if first_row and first_row[0] else None
+    if first_date is None:
+        return []
+
+    where, params = [], []
+    if dept:
+        where.append("sd.dept_code = %s")
+        params.append(dept)
+    if intake is not None:
+        where.append("s.intake = %s")
+        params.append(int(intake))
+    if section:
+        where.append("s.section = %s")
+        params.append(section)
+    where_sql = ("WHERE " + " AND ".join(where) + " ") if where else ""
+
+    tc_join = ""
+    tc_col = "''"
+    if semester_id:
+        tc_join = (
+            "LEFT JOIN teacher_courses tc ON tc.semester_id = %s "
+            "  AND tc.course_id = e.course_id AND tc.intake = s.intake AND tc.section = s.section "
+            "LEFT JOIN teachers ct ON ct.teacher_id = tc.teacher_id "
+        )
+        tc_col = "COALESCE(ct.teacher_code, '')"
+        params = [semester_id] + params
+
+    cur.execute(
+        f"SELECT sd.dept_code, s.intake, s.section, er.exam_date, ts.start_time, ts.end_time, "
+        f"       c.course_code, c.course_name, {tc_col}, COUNT(sp.id), b.building_no, r.room_no, "
+        f"       (SELECT GROUP_CONCAT(COALESCE(NULLIF(t.teacher_code,''), t.name) "
+        f"                ORDER BY t.teacher_id SEPARATOR ', ') "
+        f"          FROM invigilations i JOIN teachers t ON t.teacher_id = i.teacher_id "
+        f"         WHERE i.exam_room_id = er.id) "
+        f"FROM exam_rooms er JOIN exams e ON e.exam_id = er.exam_id "
+        f"JOIN courses c ON c.course_id = e.course_id "
+        f"JOIN rooms r ON r.room_id = er.room_id JOIN buildings b ON b.building_id = r.building_id "
+        f"JOIN time_slots ts ON ts.slot_id = er.slot_id "
+        f"JOIN seat_plan sp ON sp.exam_room_id = er.id "
+        f"JOIN students s ON s.student_id = sp.student_id "
+        f"JOIN departments sd ON sd.dept_id = s.dept_id "
+        f"{tc_join}"
+        f"{where_sql}"
+        f"GROUP BY sd.dept_code, s.intake, s.section, er.id, er.exam_date, er.slot_id, "
+        f"         ts.start_time, ts.end_time, c.course_code, c.course_name, {tc_col}, "
+        f"         b.building_no, r.room_no "
+        f"ORDER BY sd.dept_code, s.intake, s.section, er.exam_date, er.slot_id, c.course_code",
+        tuple(params))
+
+    grouped = defaultdict(list)
+    for r in cur.fetchall():
+        day_no = f"D{(r[3] - first_date).days + 1}"
+        grouped[(r[0], r[1], r[2])].append(dict(
+            day_no=day_no, date=r[3], start=_t(r[4]), end=_t(r[5]), code=r[6], course=r[7],
+            teacher_code=r[8] or "-", students=r[9], room=f"{r[10]}-{r[11]}", invigilators=r[12] or "-",
+        ))
+    return [dict(dept=k[0], intake=k[1], section=k[2], rows=grouped[k])
+            for k in sorted(grouped, key=lambda x: (x[0], x[1], x[2]))]
+
+
+def dept_intake_sections(conn):
+    """{dept_code: {intake: [sections]}} for the admin preview boxes."""
+    cur = conn.cursor()
+    cur.execute("SELECT d.dept_code, s.intake, s.section FROM students s JOIN departments d "
+                "ON d.dept_id = s.dept_id GROUP BY d.dept_code, s.intake, s.section ORDER BY 1, 2, 3")
+    out = {}
+    for dept, intake, sec in cur.fetchall():
+        out.setdefault(dept, {}).setdefault(intake, []).append(sec)
+    return out
+
+
+def section_size(conn, dept, intake, section):
+    """Number of students of one department + intake + section (for the admin PDF)."""
+    cur = conn.cursor()
+    cur.execute("SELECT COUNT(*) FROM students s JOIN departments d ON d.dept_id = s.dept_id "
+                "WHERE d.dept_code = %s AND s.intake = %s AND s.section = %s",
+                (dept, int(intake), section))
+    return cur.fetchone()[0]

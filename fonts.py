@@ -1,4 +1,4 @@
-"""Bundled fonts: DM Sans (English) and Hind Siliguri (Bangla).
+"""Bundled font: DM Sans (English).
 
 register_fonts() makes the files in the fonts folder usable by this program only
 (Windows). On other systems install the .ttf files once. find_families() tells which
@@ -15,6 +15,8 @@ _FAMILIES = None
 
 def register_fonts():
     files = sorted(FONT_DIR.glob("*.ttf"))
+    if not files:
+        return
     try:
         if sys.platform.startswith("win"):
             import ctypes
@@ -38,8 +40,5 @@ def find_families():
         have = set(tkfont.families())
         english = "DM Sans" if "DM Sans" in have else ("Segoe UI" if "Segoe UI" in have else "Helvetica")
         semibold = "DM Sans SemiBold" if "DM Sans SemiBold" in have else english
-        bangla = next((f for f in ("Hind Siliguri", "Noto Sans Bengali", "Nirmala UI", "Vrinda")
-                       if f in have), english)
-        bangla_semibold = "Hind Siliguri SemiBold" if "Hind Siliguri SemiBold" in have else bangla
-        _FAMILIES = dict(en=english, en_semi=semibold, bn=bangla, bn_semi=bangla_semibold)
+        _FAMILIES = dict(en=english, en_semi=semibold)
     return _FAMILIES

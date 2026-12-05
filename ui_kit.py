@@ -18,7 +18,7 @@ import customtkinter as ctk
 
 import academic
 import fonts
-from textfmt import fmt_code, has_bengali, subject_of
+from textfmt import fmt_ampm, fmt_code, subject_of
 
 # ------------------------------------------------------------------ colors: (light, dark)
 PRIMARY = ("#55B9C8", "#65C5D1")
@@ -76,19 +76,18 @@ _FONT_CACHE = {}
 
 
 def font(size=14, bold=False, text=None):
-    """DM Sans for English, Hind Siliguri for Bangla. bold = 600 (700 for big headings)."""
+    """DM Sans font cache. bold = 600 (700 for big headings)."""
     fam = fonts.find_families()
-    bn = has_bengali(text)
-    key = (size, bold, bn)
+    key = (size, bold)
     if key not in _FONT_CACHE:
         if bold and size >= 24:
-            f = ctk.CTkFont(family=fam["bn" if bn else "en"], size=size, weight="bold")
+            f = ctk.CTkFont(family=fam["en"], size=size, weight="bold")
         elif bold:
-            name = fam["bn_semi" if bn else "en_semi"]
-            base = fam["bn" if bn else "en"]
+            name = fam["en_semi"]
+            base = fam["en"]
             f = ctk.CTkFont(family=name, size=size, weight="bold" if name == base else "normal")
         else:
-            f = ctk.CTkFont(family=fam["bn" if bn else "en"], size=size)
+            f = ctk.CTkFont(family=fam["en"], size=size)
         _FONT_CACHE[key] = f
     return _FONT_CACHE[key]
 
@@ -108,7 +107,7 @@ def label(parent, text, size=14, bold=False, color=TEXT, **kw):
 
 
 def set_text(lbl, text, color=None):
-    """Change a label's text and pick the right font for Bangla text."""
+    """Change a label's text and optional color."""
     lbl.configure(text=text, font=font(lbl._font.cget("size") if hasattr(lbl, "_font") else 14, False, text))
     if color is not None:
         lbl.configure(text_color=color)
@@ -204,11 +203,6 @@ def section_head(parent, title, subtitle=""):
     right = ctk.CTkFrame(row, fg_color="transparent", width=1, height=1)   # grows with its buttons
     right.pack(side="right")
     return row, right
-
-
-def scroll(parent, **kw):
-    return ctk.CTkScrollableFrame(parent, fg_color="transparent", scrollbar_button_color=BORDER,
-                                  scrollbar_button_hover_color=SECONDARY, **kw)
 
 
 # ------------------------------------------------------------------ date picker
@@ -317,22 +311,29 @@ class CalendarPopup(ctk.CTkToplevel):
 class DateField(ctk.CTkFrame):
     """A button that opens the pop-up calendar. get() gives 'YYYY-MM-DD' or ''."""
 
-    def __init__(self, parent, placeholder="Select date", width=200, value=None):
+    def __init__(self, parent, placeholder="Select date", width=200, value=None, on_change=None):
         super().__init__(parent, fg_color="transparent")
         self.value = None
         self.placeholder = placeholder
+        self.on_change = None
         self.btn = ctk.CTkButton(self, text=placeholder, width=width, height=38, anchor="w",
                                  corner_radius=10, fg_color=BG, hover_color=SIDEBAR, border_width=1,
                                  border_color=BORDER, text_color=MUTED, font=font(14), command=self.open)
         self.btn.pack(fill="x")
         if value:
             self.set(value)
+        self.on_change = on_change
 
     def open(self):
         old = getattr(self, "popup", None)
         if old is not None and old.winfo_exists():
             old.destroy()
-        self.popup = CalendarPopup(self.btn, self.value, self.set)
+        self.popup = CalendarPopup(self.btn, self.value, self.pick)
+
+    def pick(self, d):
+        self.set(d)
+        if self.on_change:
+            self.on_change(d)
 
     def set(self, d):
         self.value = d
@@ -373,6 +374,7 @@ def apply_tree_style():
                 _TABLES.remove(ref)
             else:
                 t.tree.tag_configure("odd", background=current(BG))
+                t.tree.tag_configure("absent", background=current(ERROR_BG), foreground=current(ERROR_FG))
     except Exception:
         pass
 
@@ -445,22 +447,22 @@ class TimetableGrid(ctk.CTkFrame):
         entries = [("p", p[1], p) for p in periods] + [("b", b[1], b) for b in breaks]
         entries.sort(key=lambda e: e[1])
 
-        self.grid_columnconfigure(0, minsize=100)
+        self.grid_columnconfigure(0, minsize=126)
         for c, d in enumerate(order, start=1):
             self.grid_columnconfigure(c, weight=1, uniform="tt")
             label(self, FULL_DAYS[d], 13, True, TEXT, fg_color=SIDEBAR, corner_radius=8, height=32).grid(
                 row=0, column=c, sticky="ew", padx=3, pady=(0, 4))
         for r, (kind, _, e) in enumerate(entries, start=1):
             if kind == "b":
-                label(self, f"{e[0]}      {e[1]} - {e[2]}", 12, True, MUTED, fg_color=MINT,
+                label(self, f"{e[0]}      {fmt_ampm(e[1])} - {fmt_ampm(e[2])}", 12, True, MUTED, fg_color=MINT,
                       corner_radius=8, height=26).grid(row=r, column=0, columnspan=len(order) + 1,
                                                        sticky="ew", padx=3, pady=3)
                 continue
             no, start, end = e
             lab = ctk.CTkFrame(self, fg_color="transparent")
             lab.grid(row=r, column=0, sticky="nsew", padx=(0, 4), pady=3)
-            label(lab, f"Period {no}", 13, True).pack(anchor="w", pady=(12, 0))
-            label(lab, f"{start}-{end}", 12, False, MUTED).pack(anchor="w")
+            label(lab, f"Period {no}", 13, True).pack(anchor="w", pady=(10, 0))
+            label(lab, f"{fmt_ampm(start)}\n{fmt_ampm(end)}", 11, False, MUTED, justify="left").pack(anchor="w")
             for c, d in enumerate(order, start=1):
                 it = by.get((d, no))
                 if it:
@@ -523,17 +525,126 @@ class QueueWriter(io.TextIOBase):
 DONE = object()
 
 
+
+# ------------------------------------------------------------------ smooth scrolling area
+_WHEEL_READY = []
+
+
+def _wheel_dispatch(event):
+    """One mouse-wheel handler for the whole app: scrolls the smooth area under the pointer."""
+    try:
+        w = event.widget.winfo_containing(event.x_root, event.y_root)
+    except Exception:
+        return
+    while w is not None:
+        try:
+            if w.winfo_class() in ("Treeview", "Text", "Listbox", "TCombobox"):
+                return                                    # these scroll by themselves
+            target = getattr(w, "_smooth", None)
+            if target is not None:
+                num = getattr(event, "num", 0)
+                delta = 120 if num == 4 else -120 if num == 5 else event.delta
+                target.scroll_by(-delta / 120.0 * 110)
+                return
+            w = w.master
+        except Exception:
+            return
+
+
+class SmoothScroll(ctk.CTkFrame):
+    """Vertical scrolling frame with eased (inertia) mouse wheel. Put widgets in `.inner`."""
+
+    def __init__(self, parent, bg=BG):
+        super().__init__(parent, fg_color="transparent")
+        self._bg = bg
+        self.canvas = tk.Canvas(self, highlightthickness=0, bd=0, bg=self._apply_appearance_mode(bg))
+        self.canvas._smooth = self
+        self.sb = ctk.CTkScrollbar(self, orientation="vertical", command=self.canvas.yview, width=12,
+                                   button_color=BORDER, button_hover_color=SECONDARY)
+        self.canvas.configure(yscrollcommand=self.sb.set)
+        self.sb.pack(side="right", fill="y")
+        self.canvas.pack(side="left", fill="both", expand=True)
+        self.inner = ctk.CTkFrame(self.canvas, fg_color="transparent", corner_radius=0)
+        self.inner.container = self
+        self._win = self.canvas.create_window((0, 0), window=self.inner, anchor="nw")
+        self.inner.bind("<Configure>", lambda e: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
+        self.canvas.bind("<Configure>", lambda e: self.canvas.itemconfigure(self._win, width=e.width))
+        self._target, self._busy = 0.0, False
+        if not _WHEEL_READY:
+            top = self.winfo_toplevel()
+            top.bind_all("<MouseWheel>", _wheel_dispatch, add="+")
+            top.bind_all("<Button-4>", _wheel_dispatch, add="+")
+            top.bind_all("<Button-5>", _wheel_dispatch, add="+")
+            _WHEEL_READY.append(True)
+
+    def _set_appearance_mode(self, mode_string):
+        super()._set_appearance_mode(mode_string)
+        try:
+            self.canvas.configure(bg=self._apply_appearance_mode(self._bg))
+        except Exception:
+            pass
+
+    def scroll_by(self, pixels):
+        box = self.canvas.bbox("all")
+        if not box:
+            return
+        total, view = box[3] - box[1], self.canvas.winfo_height()
+        if total <= view:
+            return
+        cur = self.canvas.canvasy(0)
+        base = self._target if self._busy else cur
+        self._target = min(max(base + pixels, 0), total - view)
+        if not self._busy:
+            self._busy = True
+            self._tick()
+
+    def _tick(self):
+        try:
+            box = self.canvas.bbox("all")
+            total = box[3] - box[1]
+            cur = self.canvas.canvasy(0)
+            diff = self._target - cur
+            if abs(diff) < 0.8:
+                self.canvas.yview_moveto(self._target / total)
+                self._busy = False
+                return
+            self.canvas.yview_moveto((cur + diff * 0.3) / total)
+            self.after(10, self._tick)
+        except Exception:
+            self._busy = False
+
+
+def scroll(parent, pack=True):
+    """Smooth scrolling area. Returns the inner frame (put widgets in it). The outer frame is
+    inner.container (it is packed here unless pack=False)."""
+    box = SmoothScroll(parent)
+    if pack:
+        box.pack(fill="both", expand=True)
+    return box.inner
+
+
 # ------------------------------------------------------------------ dashboard layout
 class Dashboard(ctk.CTkFrame):
+    """Top bar + a menu that slides in from the left + pages that are built only when opened."""
+    DRAWER_W = 250
+
     def __init__(self, app, role_label, name):
         super().__init__(app, fg_color=BG, corner_radius=0)
         self.app = app
         self.current_page = None
+        self.builders, self.built, self.pages = {}, set(), {}
+        self.drawer_open, self._outside_id = False, None
         top = ctk.CTkFrame(self, fg_color=SURFACE, corner_radius=0, height=64)
         top.pack(fill="x")
         top.pack_propagate(False)
-        label(top, "Exam Routine", 20, True).pack(side="left", padx=(24, 12))
+        self.menu_btn = button(top, "Menu", self.toggle_drawer, "secondary", width=84, height=36)
+        self.menu_btn.pack(side="left", padx=(18, 10))
+        label(top, "University Routine", 20, True).pack(side="left", padx=(4, 10))
         chip(top, role_label.upper(), "primary").pack(side="left")
+        self.page_title = label(top, "", 15, True, MUTED)
+        self.page_title.pack(side="left", padx=18)
+        self.status = label(top, "", 13, False, MUTED)
+        self.status.pack(side="left")
         button(top, "Logout", app.logout, "secondary", width=90, height=34).pack(side="right", padx=24)
         label(top, name, 14, True, MUTED).pack(side="right", padx=(0, 6))
         self.mode_switch = ctk.CTkSwitch(top, text="Dark mode", font=font(13), text_color=MUTED,
@@ -544,16 +655,40 @@ class Dashboard(ctk.CTkFrame):
             self.mode_switch.select()
         self.mode_switch.pack(side="right", padx=16)
         ctk.CTkFrame(self, fg_color=BORDER, height=1, corner_radius=0).pack(fill="x")
-        main = ctk.CTkFrame(self, fg_color=BG, corner_radius=0)
-        main.pack(fill="both", expand=True)
-        self.sidebar = ctk.CTkFrame(main, fg_color=SIDEBAR, corner_radius=0, width=210)
-        self.sidebar.pack(side="left", fill="y")
-        self.sidebar.pack_propagate(False)
-        ctk.CTkFrame(main, fg_color=BORDER, width=1, corner_radius=0).pack(side="left", fill="y")
-        self.body = ctk.CTkFrame(main, fg_color=BG, corner_radius=0)
-        self.body.pack(side="left", fill="both", expand=True, padx=26, pady=18)
+        self.main = ctk.CTkFrame(self, fg_color=BG, corner_radius=0)
+        self.main.pack(fill="both", expand=True)
+        self.body = ctk.CTkFrame(self.main, fg_color=BG, corner_radius=0)
+        self.body.pack(fill="both", expand=True, padx=26, pady=18)
+        self.drawer = ctk.CTkFrame(self, fg_color=SIDEBAR, corner_radius=0, width=self.DRAWER_W,
+                                   border_width=1, border_color=BORDER)
+        self.drawer.pack_propagate(False)                 # keep the menu 250 wide
+        self._esc_id = self.winfo_toplevel().bind("<Escape>", self._esc, add="+")
 
-    # ----- page header and numbers
+    def _esc(self, event):
+        if self.winfo_exists():
+            self.close_drawer()
+
+    def destroy(self):
+        try:
+            self.winfo_toplevel().unbind("<Escape>", self._esc_id)
+        except Exception:
+            pass
+        super().destroy()
+
+    # ----- smooth refresh: build the new screen aside, then swap
+    def rebuild(self, build):
+        self.status.configure(text="Refreshing...")
+        self.update_idletasks()
+        old = self.body
+        self.body = ctk.CTkFrame(self.main, fg_color=BG, corner_radius=0)
+        self.built, self.pages = set(), {}
+        build()
+        old.pack_forget()
+        self.body.pack(fill="both", expand=True, padx=26, pady=18)
+        self.after(80, old.destroy)
+        self.status.configure(text="")
+
+    # ----- header and numbers
     def header(self, title, subtitle, refresh_cmd=None):
         row = ctk.CTkFrame(self.body, fg_color="transparent")
         row.pack(fill="x")
@@ -573,31 +708,88 @@ class Dashboard(ctk.CTkFrame):
             stat_card(row, title, value, tones[i % len(tones)]).grid(
                 row=0, column=i, sticky="ew", padx=(0 if i == 0 else 8, 0))
 
-    # ----- sidebar pages
-    def make_pages(self, names):
-        for w in self.sidebar.winfo_children():
+    # ----- pages (built only when opened) and the sliding menu
+    def make_pages(self, mapping):
+        """mapping = {page name: builder(frame)}"""
+        for w in self.drawer.winfo_children():
             w.destroy()
+        self.builders = dict(mapping)
         self.page_area = ctk.CTkFrame(self.body, fg_color="transparent")
         self.page_area.pack(fill="both", expand=True, pady=(6, 0))
-        self.pages, self.nav_buttons = {}, {}
-        label(self.sidebar, "MENU", 11, True, MUTED).pack(anchor="w", padx=22, pady=(20, 6))
-        for n in names:
+        self.nav_buttons = {}
+        label(self.drawer, "MENU", 11, True, MUTED).pack(anchor="w", padx=22, pady=(22, 6))
+        for n in mapping:
             self.pages[n] = ctk.CTkFrame(self.page_area, fg_color="transparent")
-            b = ctk.CTkButton(self.sidebar, text=n, anchor="w", height=40, corner_radius=10,
+            b = ctk.CTkButton(self.drawer, text=n, anchor="w", height=42, corner_radius=10,
                               fg_color="transparent", hover_color=BORDER, text_color=TEXT, font=font(14, True),
-                              command=lambda x=n: self.show_page(x))
+                              command=lambda x=n: self.pick_page(x))
             b.pack(fill="x", padx=12, pady=2)
             self.nav_buttons[n] = b
-        self.show_page(self.current_page if self.current_page in self.pages else names[0])
-        return self.pages
+        self.show_page(self.current_page if self.current_page in self.pages else next(iter(mapping)))
+
+    def is_built(self, name):
+        return name in self.built
 
     def show_page(self, name):
+        if not self.winfo_exists():
+            return
         self.current_page = name
         for n, frame in self.pages.items():
             frame.pack_forget()
             self.nav_buttons[n].configure(fg_color="transparent", text_color=TEXT)
+        if name not in self.built:
+            self.built.add(name)
+            try:
+                self.builders[name](self.pages[name])
+            except Exception:
+                self.built.discard(name)
+                raise
         self.pages[name].pack(fill="both", expand=True)
         self.nav_buttons[name].configure(fg_color=PRIMARY, text_color=ON_PRIMARY)
+        self.page_title.configure(text=f">  {name}")
+
+    def pick_page(self, name):
+        self.close_drawer()
+        self.after(60, lambda: self.show_page(name) if self.winfo_exists() else None)
+
+    def toggle_drawer(self):
+        self.close_drawer() if self.drawer_open else self.open_drawer()
+
+    def _slide(self, x, target, step=0):
+        if not self.winfo_exists():
+            return
+        x = x + (target - x) * 0.38
+        if abs(target - x) < 2:
+            x = target
+        self.drawer.place(x=int(x), y=65, relheight=1.0)
+        if x != target:
+            self.after(12, lambda: self._slide(x, target))
+        elif target < 0:
+            self.drawer.place_forget()
+
+    def open_drawer(self):
+        if self.drawer_open:
+            return
+        self.drawer_open = True
+        self.drawer.place(x=-self.DRAWER_W, y=65, relheight=1.0)
+        self.drawer.lift()
+        self._slide(-self.DRAWER_W, 0)
+        self._outside_id = self.winfo_toplevel().bind("<Button-1>", self._outside, add="+")
+
+    def close_drawer(self):
+        if not self.drawer_open:
+            return
+        self.drawer_open = False
+        if self._outside_id:
+            self.winfo_toplevel().unbind("<Button-1>", self._outside_id)
+            self._outside_id = None
+        self._slide(0, -self.DRAWER_W)
+
+    def _outside(self, event):
+        path = str(event.widget)
+        if path.startswith(str(self.drawer)) or path.startswith(str(self.menu_btn)):
+            return
+        self.close_drawer()
 
     def empty_state(self, parent, text):
         box = Card(parent, corner_radius=16)

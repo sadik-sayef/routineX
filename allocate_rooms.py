@@ -5,7 +5,9 @@ room and a seat number.
 Rules:
   - One room = one course in a time slot.
   - Room capacity is never exceeded.
-  - A course that needs more than one room tries to stay in one building.
+  - Each (intake, section) stays together in ONE room whenever a room fits,
+    and prefers the section's home exam room across all its exams.
+  - A course/section that needs more than one room tries to stay in one building.
 """
 from collections import defaultdict
 
@@ -39,16 +41,24 @@ def load_data(conn):
         "FROM rooms r JOIN buildings b ON b.building_id = r.building_id")
     rooms = [dict(room_id=r[0], building=r[1], room_no=r[2], capacity=r[3])
              for r in cur.fetchall()]
-    cur.execute("SELECT course_id, student_id FROM enrollments ORDER BY student_id")
-    students = defaultdict(list)
-    for course_id, student_id in cur.fetchall():
-        students[course_id].append(student_id)
-    return exams, rooms, students
+    cur.execute(
+        "SELECT e.course_id, s.dept_id, s.intake, s.section, e.student_id "
+        "FROM enrollments e JOIN students s ON s.student_id = e.student_id "
+        "ORDER BY s.dept_id, s.intake, s.section, e.student_id")
+    sections = defaultdict(lambda: defaultdict(list))
+    for course_id, dept_id, intake, sec, student_id in cur.fetchall():
+        sections[course_id][(dept_id, intake, sec)].append(student_id)
+    return exams, rooms, sections
 
 
-# ---------- Step 2: choose rooms for one course ----------
-def pick_rooms(free, size):
+# ---------- Step 2: choose room(s) for one section/group ----------
+def pick_rooms(free, size, preferred_id=None):
     """free = list of room dicts that are still empty. Returns chosen rooms or None."""
+    if preferred_id is not None:
+        for r in free:
+            if r["room_id"] == preferred_id and r["capacity"] >= size:
+                return [r]
+
     fits = [r for r in free if r["capacity"] >= size]
     if fits:                                            # smallest single room that fits
         return [min(fits, key=lambda r: (r["capacity"], r["building"], r["room_no"]))]
@@ -78,21 +88,6 @@ def pick_rooms(free, size):
     return None
 
 
-def allocate_slot(courses, rooms):
-    """courses = [(code, size)], rooms = all rooms. Returns {code: [rooms]}."""
-    free = list(rooms)
-    result = {}
-    for code, size in sorted(courses, key=lambda x: -x[1]):   # big courses first
-        chosen = pick_rooms(free, size)
-        if chosen is None:
-            raise RuntimeError(f"No rooms left for {code} ({size} students) in this slot")
-        for r in chosen:
-            free.remove(r)
-        result[code] = chosen
-    return result
-
-
-# ---------- Step 3: seats ----------
 def assign_seats(student_ids, chosen_rooms):
     """Fill rooms one by one. Returns [(room, student_id, seat_no)]."""
     seats, i = [], 0
@@ -103,6 +98,50 @@ def assign_seats(student_ids, chosen_rooms):
             seats.append((room, student_ids[i], seat_no))
             i += 1
     return seats
+
+
+def allocate_slot_sections(group, sections, rooms, home_room):
+    """Allocate rooms for one (date, slot) keeping each (dept, intake, section) together in 1 room
+    and preferring each section's home exam room. Falls back to course-level packing if needed."""
+    free = list(rooms)
+    seat_map = {}   # exam_id -> [(room, student_id, seat_no)]
+    # Try section-by-section first (keeps each section in its own single room!)
+    section_ok = True
+    temp_free = list(rooms)
+    temp_seats = {}
+    temp_home = dict(home_room)
+    for e in sorted(group, key=lambda x: -sum(len(v) for v in sections[x["course_id"]].values())):
+        sec_dict = sections[e["course_id"]]
+        e_seats = []
+        for skey in sorted(sec_dict):
+            sids = sec_dict[skey]
+            chosen = pick_rooms(temp_free, len(sids), preferred_id=temp_home.get(skey))
+            if chosen is None:
+                section_ok = False
+                break
+            for r in chosen:
+                temp_free.remove(r)
+            if len(chosen) == 1:
+                temp_home.setdefault(skey, chosen[0]["room_id"])
+            e_seats.extend(assign_seats(sids, chosen))
+        if not section_ok:
+            break
+        temp_seats[e["exam_id"]] = e_seats
+
+    if section_ok:
+        home_room.update(temp_home)
+        return temp_seats
+
+    # Fallback: pack entire course together (if there are fewer rooms than sections)
+    for e in sorted(group, key=lambda x: -sum(len(v) for v in sections[x["course_id"]].values())):
+        sids = [sid for skey in sorted(sections[e["course_id"]]) for sid in sections[e["course_id"]][skey]]
+        chosen = pick_rooms(free, len(sids))
+        if chosen is None:
+            raise RuntimeError(f"No rooms left for {e['code']} ({len(sids)} students) in this slot")
+        for r in chosen:
+            free.remove(r)
+        seat_map[e["exam_id"]] = assign_seats(sids, chosen)
+    return seat_map
 
 
 # ---------- Step 4: save ----------
@@ -131,7 +170,7 @@ def save(conn, plan):
 def main():
     conn = get_connection()
     try:
-        exams, rooms, students = load_data(conn)
+        exams, rooms, sections = load_data(conn)
         if not exams:
             print("No exams found. Run scheduler.py first.")
             return
@@ -141,23 +180,25 @@ def main():
             groups[(e["date"], e["slot"])].append(e)
 
         plan = []
+        home_room = {}   # (dept_id, intake, section) -> preferred exam room_id
         print("\n=== ROOM ALLOCATION ===")
         print(f"{'Date':<12}{'Slot':<6}{'Course':<9}{'Students':<10}Rooms (building-room: seats used/capacity)")
         for (d, s), group in sorted(groups.items()):
-            sizes = [(e["code"], len(students[e["course_id"]])) for e in group]
-            alloc = allocate_slot(sizes, rooms)
+            seat_map = allocate_slot_sections(group, sections, rooms, home_room)
             for e in sorted(group, key=lambda x: x["code"]):
-                ids = students[e["course_id"]]
-                seats = assign_seats(ids, alloc[e["code"]])
-                assert len(seats) == len(ids), "some student has no seat"
+                seats = seat_map[e["exam_id"]]
+                total_students = sum(len(v) for v in sections[e["course_id"]].values())
+                assert len(seats) == total_students, "some student has no seat"
                 plan.append((e, seats))
                 used = defaultdict(int)
+                room_objs = {}
                 for room, _, _ in seats:
                     used[room["room_id"]] += 1
+                    room_objs[room["room_id"]] = room
                 txt = ", ".join(f"{r['building']}-{r['room_no']}: {used[r['room_id']]}/{r['capacity']}"
-                                for r in sorted(alloc[e["code"]],
+                                for r in sorted(room_objs.values(),
                                                 key=lambda r: (r["building"], r["room_no"])))
-                print(f"{d.isoformat():<12}{s:<6}{e['code']:<9}{len(ids):<10}{txt}")
+                print(f"{d.isoformat():<12}{s:<6}{e['code']:<9}{total_students:<10}{txt}")
 
         save(conn, plan)
         print("\nRoom allocation and seat plan saved (tables: exam_rooms, seat_plan).")

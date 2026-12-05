@@ -9,12 +9,21 @@ from db import get_connection
 
 
 # ---------- Step 1: load data from the database ----------
-def load_enrollments(conn):
+def load_enrollments(conn, theory_only=True):
+    """Load enrollments for exam scheduling. Lab courses are excluded by default because
+    lab exams are conducted during scheduled lab classes."""
     cur = conn.cursor()
-    cur.execute(
-        "SELECT e.student_id, c.course_code "
-        "FROM enrollments e JOIN courses c ON c.course_id = e.course_id"
-    )
+    if theory_only:
+        cur.execute(
+            "SELECT e.student_id, c.course_code "
+            "FROM enrollments e JOIN courses c ON c.course_id = e.course_id "
+            "WHERE COALESCE(c.course_type, 'theory') <> 'lab'"
+        )
+    else:
+        cur.execute(
+            "SELECT e.student_id, c.course_code "
+            "FROM enrollments e JOIN courses c ON c.course_id = e.course_id"
+        )
     return cur.fetchall()
 
 
