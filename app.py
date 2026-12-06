@@ -162,7 +162,7 @@ class LoginFrame(ctk.CTkFrame):
         register = self.mode == "Register"
         self.title.configure(text="Create account" if register else "Welcome back")
         hints = {
-            "student": "Use your student ID from the university list Like 298.",
+            "student": "Use your student ID from the university list.",
             "teacher": "Use your teacher ID: the first letters of your name, like FBI for "
                        "Ferdaush Bin Islam.",
             "admin": "First-time setup: choose an admin password." if register
