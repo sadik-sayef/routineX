@@ -1,4 +1,4 @@
-"""Exam Routine System - desktop app (CustomTkinter).
+"""RoutineX: An Automated Class and Exam Routine Scheduling System (CustomTkinter).
 
 Run:  python app.py
 Screens: Login/Register (student, teacher, admin), student dashboard,
@@ -68,10 +68,9 @@ class LoginFrame(ctk.CTkFrame):
         brand.grid(row=0, column=0, sticky="nsew")
         inner = ctk.CTkFrame(brand, fg_color="transparent")
         inner.place(relx=0.5, rely=0.5, anchor="center")
-        label(inner, "UNIVERSITY", 46, True, ON_PRIMARY).pack(anchor="w")
-        label(inner, "ROUTINE", 52, True, ON_PRIMARY).pack(anchor="w")
-        label(inner, "Automated exam and class scheduling\nfor university students and teachers.", 16, False,
-              ON_PRIMARY, justify="left").pack(anchor="w", pady=(10, 28))
+        label(inner, "RoutineX", 54, True, ON_PRIMARY).pack(anchor="w")
+        label(inner, "An Automated Class and Exam\nRoutine Scheduling System", 17, True,
+              ON_PRIMARY, justify="left").pack(anchor="w", pady=(8, 28))
         for line in ("Class and exam routines in one place",
                      "Teachers view their class routine and exam duty",
                      "No clash for any student, teacher or room"):
@@ -236,7 +235,7 @@ class App(ctk.CTk):
     def __init__(self):
         fonts.register_fonts()
         super().__init__()
-        self.title("University Routine System")
+        self.title("RoutineX: An Automated Class and Exam Routine Scheduling System")
         self.geometry("1180x760")
         self.minsize(1040, 680)
         self.configure(fg_color=BG)

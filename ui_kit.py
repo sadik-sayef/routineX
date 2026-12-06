@@ -531,11 +531,11 @@ _WHEEL_READY = []
 
 
 def _wheel_dispatch(event):
-    """One mouse-wheel handler for the whole app: scrolls the smooth area under the pointer."""
+    """One scroll handler for the whole app: supports both mouse wheel and laptop 2-finger touchpad."""
     try:
-        w = event.widget.winfo_containing(event.x_root, event.y_root)
+        w = event.widget.winfo_containing(event.x_root, event.y_root) or event.widget
     except Exception:
-        return
+        w = event.widget
     while w is not None:
         try:
             if w.winfo_class() in ("Treeview", "Text", "Listbox", "TCombobox"):
@@ -543,8 +543,21 @@ def _wheel_dispatch(event):
             target = getattr(w, "_smooth", None)
             if target is not None:
                 num = getattr(event, "num", 0)
-                delta = 120 if num == 4 else -120 if num == 5 else event.delta
-                target.scroll_by(-delta / 120.0 * 110)
+                if num == 4:
+                    pixels = -110.0
+                elif num == 5:
+                    pixels = 110.0
+                else:
+                    delta = event.delta
+                    if delta == 0:
+                        return
+                    # Windows precision touchpads send small deltas (e.g. +-1..+-30) while mouse wheels send +-120
+                    if abs(delta) < 120:
+                        pixels = -delta * 2.5
+                        target.scroll_instant(pixels)
+                        return
+                    pixels = -(delta / 120.0) * 110.0
+                target.scroll_by(pixels)
                 return
             w = w.master
         except Exception:
@@ -552,23 +565,24 @@ def _wheel_dispatch(event):
 
 
 class SmoothScroll(ctk.CTkFrame):
-    """Vertical scrolling frame with eased (inertia) mouse wheel. Put widgets in `.inner`."""
+    """Vertical scrolling frame supporting mouse wheel, laptop 2-finger touchpad, and scrollbar drag.
+    Put widgets in `.inner`."""
 
     def __init__(self, parent, bg=BG):
         super().__init__(parent, fg_color="transparent")
         self._bg = bg
         self.canvas = tk.Canvas(self, highlightthickness=0, bd=0, bg=self._apply_appearance_mode(bg))
         self.canvas._smooth = self
-        self.sb = ctk.CTkScrollbar(self, orientation="vertical", command=self.canvas.yview, width=12,
-                                   button_color=BORDER, button_hover_color=SECONDARY)
+        self.sb = ctk.CTkScrollbar(self, orientation="vertical", command=self._sb_yview, width=16,
+                                   button_color=MUTED, button_hover_color=PRIMARY)
         self.canvas.configure(yscrollcommand=self.sb.set)
-        self.sb.pack(side="right", fill="y")
+        self.sb.pack(side="right", fill="y", padx=(4, 0))
         self.canvas.pack(side="left", fill="both", expand=True)
         self.inner = ctk.CTkFrame(self.canvas, fg_color="transparent", corner_radius=0)
         self.inner.container = self
         self._win = self.canvas.create_window((0, 0), window=self.inner, anchor="nw")
-        self.inner.bind("<Configure>", lambda e: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
-        self.canvas.bind("<Configure>", lambda e: self.canvas.itemconfigure(self._win, width=e.width))
+        self.inner.bind("<Configure>", self._sync_region)
+        self.canvas.bind("<Configure>", self._on_canvas_resize)
         self._target, self._busy = 0.0, False
         if not _WHEEL_READY:
             top = self.winfo_toplevel()
@@ -577,6 +591,29 @@ class SmoothScroll(ctk.CTkFrame):
             top.bind_all("<Button-5>", _wheel_dispatch, add="+")
             _WHEEL_READY.append(True)
 
+    def _sync_region(self, event=None):
+        try:
+            box = self.canvas.bbox("all")
+            if box:
+                self.canvas.configure(scrollregion=(0, 0, max(box[2], self.canvas.winfo_width()),
+                                                    max(box[3], self.inner.winfo_reqheight())))
+        except Exception:
+            pass
+
+    def _on_canvas_resize(self, event):
+        try:
+            self.canvas.itemconfigure(self._win, width=event.width)
+            self._sync_region()
+        except Exception:
+            pass
+
+    def _sb_yview(self, *args):
+        """Handle vertical scrollbar drag/click cleanly."""
+        self._busy = False
+        self._sync_region()
+        self.canvas.yview(*args)
+        self._target = self.canvas.canvasy(0)
+
     def _set_appearance_mode(self, mode_string):
         super()._set_appearance_mode(mode_string)
         try:
@@ -584,11 +621,28 @@ class SmoothScroll(ctk.CTkFrame):
         except Exception:
             pass
 
-    def scroll_by(self, pixels):
+    def _content_height(self):
         box = self.canvas.bbox("all")
         if not box:
+            return 0
+        return max(box[3] - box[1], self.inner.winfo_reqheight())
+
+    def scroll_instant(self, pixels):
+        """Direct pixel scroll for smooth 2-finger touchpad gestures."""
+        self._busy = False
+        self._sync_region()
+        total = self._content_height()
+        view = self.canvas.winfo_height()
+        if total <= view:
             return
-        total, view = box[3] - box[1], self.canvas.winfo_height()
+        nxt = min(max(self.canvas.canvasy(0) + pixels, 0), total - view)
+        self._target = nxt
+        self.canvas.yview_moveto(nxt / total)
+
+    def scroll_by(self, pixels):
+        self._sync_region()
+        total = self._content_height()
+        view = self.canvas.winfo_height()
         if total <= view:
             return
         cur = self.canvas.canvasy(0)
@@ -600,8 +654,10 @@ class SmoothScroll(ctk.CTkFrame):
 
     def _tick(self):
         try:
-            box = self.canvas.bbox("all")
-            total = box[3] - box[1]
+            total = self._content_height()
+            if total <= 0:
+                self._busy = False
+                return
             cur = self.canvas.canvasy(0)
             diff = self._target - cur
             if abs(diff) < 0.8:
@@ -639,7 +695,7 @@ class Dashboard(ctk.CTkFrame):
         top.pack_propagate(False)
         self.menu_btn = button(top, "Menu", self.toggle_drawer, "secondary", width=84, height=36)
         self.menu_btn.pack(side="left", padx=(18, 10))
-        label(top, "University Routine", 20, True).pack(side="left", padx=(4, 10))
+        label(top, "RoutineX", 20, True).pack(side="left", padx=(4, 10))
         chip(top, role_label.upper(), "primary").pack(side="left")
         self.page_title = label(top, "", 15, True, MUTED)
         self.page_title.pack(side="left", padx=18)

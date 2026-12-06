@@ -1,7 +1,7 @@
-UNIVERSITY ROUTINE SYSTEM
-=========================
+RoutineX: An Automated Class and Exam Routine Scheduling System
+===============================================================
 
-Automated Full Class Routine and Exam Routine system for universities.
+Automated Full Class Routine and Exam Routine scheduling system for universities.
 
 Setup & Run
 -----------

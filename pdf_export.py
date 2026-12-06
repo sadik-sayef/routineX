@@ -48,7 +48,8 @@ class Doc(FPDF):
         self.set_xy(10, 7)
         self.set_font("DM Sans", "", 9)
         self.set_text_color(*MUTED)
-        self.cell(0, 4, "University Routine System", new_x="LMARGIN", new_y="NEXT")
+        self.cell(0, 4, "RoutineX: An Automated Class and Exam Routine Scheduling System",
+                  new_x="LMARGIN", new_y="NEXT")
         self.set_font("DM Sans", "B", 16)
         self.set_text_color(*INK)
         self.cell(0, 8, self.doc_title, new_x="LMARGIN", new_y="NEXT")
