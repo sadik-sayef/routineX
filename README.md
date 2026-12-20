@@ -4,7 +4,7 @@
 ![CustomTkinter](https://img.shields.io/badge/GUI-CustomTkinter-55B9C8)
 ![MySQL](https://img.shields.io/badge/Database-MySQL%20%2F%20XAMPP-4479A1?logo=mysql&logoColor=white)
 ![PDF](https://img.shields.io/badge/PDF%20Export-fpdf2-1B365D)
-![Course](https://img.shields.io/badge/BUBT-CSE%20400%20(SDP--II)-2D6A4F)
+![Course](https://img.shields.io/badge/BUBT-CSE%20200%20(SDP--II)-2D6A4F)
 
 **RoutineX** is a native Python desktop application built with **CustomTkinter** and **MySQL** that automates university-wide **weekly class timetables** and **examination routines** (including room allocation, sequential seat planning, and rank-balanced faculty invigilation) from bulk CSV datasets—complete with role-based portals for **Administrators**, **Teachers**, and **Students**, plus **BUBT-style print-ready PDF booklets**.
 
