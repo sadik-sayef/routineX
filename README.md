@@ -225,7 +225,7 @@ Tested on the included `university_demo_csv/` dataset (`9,960` students, `249` s
 
 ## Development Team & Supervision
 
-Developed for **CSE 400: Software Development Project II** at the **Department of Computer Science and Engineering, Bangladesh University of Business and Technology (BUBT)**.
+Developed for **CSE 200: Software Development Project II** at the **Department of Computer Science and Engineering, Bangladesh University of Business and Technology (BUBT)**.
 
 | Name | Student ID | Intake & Section |
 | :--- | :---: | :---: |
